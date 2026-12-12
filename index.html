@@ -55,7 +55,7 @@ select.btn{appearance:none;padding-right:26px;background-image:url("data:image/s
 /* ---------- Layout ---------- */
 main{display:grid;grid-template-columns:272px minmax(0,1fr) 392px;gap:12px;padding:12px;
   max-width:1720px;margin:0 auto;align-items:start}
-.panel{background:var(--panel);border:1px solid var(--border);border-radius:14px;overflow:hidden}
+.panel{background:var(--panel);border:1px solid var(--border);border-radius:14px;overflow:hidden;flex-shrink:0}
 .panel-head{padding:11px 14px;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:8px;
   background:var(--panel2);position:sticky;top:0}
 .panel-head h2{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.8px;color:var(--muted)}
@@ -110,7 +110,7 @@ input[type=checkbox],input[type=radio]{accent-color:var(--accent);width:15px;hei
 .empty{text-align:center;color:var(--muted2);font-size:12.5px;padding:18px 8px;border:1px dashed var(--border);border-radius:10px;line-height:1.6}
 
 /* ---------- Canvas ---------- */
-.canvas-panel{display:flex;flex-direction:column;min-width:0;height:calc(100vh - 190px);min-height:540px}
+.canvas-panel{display:flex;flex-direction:column;min-width:0;height:calc(100vh - 190px);min-height:280px}
 .canvas-toolbar{display:flex;align-items:center;gap:8px;padding:10px 14px;border-bottom:1px solid var(--border);
   background:var(--panel2);flex-wrap:wrap}
 .canvas-toolbar .group{display:flex;align-items:center;gap:6px}
@@ -119,7 +119,7 @@ input[type=checkbox],input[type=radio]{accent-color:var(--accent);width:15px;hei
   border:1px solid var(--border);border-radius:7px;color:var(--text);cursor:pointer;font-size:15px;font-weight:700}
 .zoom-btn:hover,.zoom-btn.active{border-color:var(--accent);color:var(--accent)}
 .zoom-label{font-family:var(--mono);font-size:12px;color:var(--muted);min-width:52px;text-align:center}
-.canvas-wrap{flex:1;min-width:0;overflow:auto;display:flex;align-items:center;justify-content:center;padding:32px;min-height:420px;
+.canvas-wrap{flex:1;min-width:0;overflow:auto;display:flex;align-items:center;justify-content:center;padding:32px;min-height:240px;
   background-image:radial-gradient(#232a3d 1px,transparent 1px);background-size:18px 18px;background-color:#0d1119}
 .screen-frame{padding:14px;background:#05070b;border:1px solid #2a3349;border-radius:18px;box-shadow:0 20px 60px rgba(0,0,0,.6),0 0 0 1px #000}
 .screen-frame .notch{width:64px;height:5px;border-radius:3px;background:#232a3d;margin:0 auto 10px}
@@ -158,6 +158,7 @@ dialog::backdrop{background:rgba(0,0,0,.65);backdrop-filter:blur(3px)}
 .modal-body ol,.modal-body ul{padding-left:20px;display:flex;flex-direction:column;gap:7px}
 .modal-body code{font-family:var(--mono);font-size:12px;color:var(--accent);background:rgba(56,189,248,.1);padding:1px 6px;border-radius:5px}
 .modal-body a{color:var(--accent)}
+#fontHeaderPre{font-family:var(--mono);font-size:10.5px;line-height:1.45;background:#0a101c;border:1px solid var(--border);border-radius:10px;padding:12px;max-height:46vh;overflow:auto;white-space:pre;color:#cfe3ff;margin:0}
 
 /* toast */
 #toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%) translateY(20px);background:#1c2333;
@@ -171,6 +172,7 @@ dialog::backdrop{background:rgba(0,0,0,.65);backdrop-filter:blur(3px)}
 .color-row input[type=text]{font-family:var(--mono);font-size:12px}
 .rgb565{font-family:var(--mono);font-size:11px;color:var(--green)}
 
+@media(max-height:560px){.tips-panel{display:none}}
 @media(max-width:1180px){
   main{grid-template-columns:minmax(0,1fr)}
   .col-center{order:-1}
@@ -313,7 +315,7 @@ dialog::backdrop{background:rgba(0,0,0,.65);backdrop-filter:blur(3px)}
         <span class="ok" id="stMsg">● live preview</span>
       </div>
     </div>
-    <div class="panel">
+    <div class="panel tips-panel">
       <div class="panel-head"><h2>⚡ Quick tips</h2></div>
       <div class="panel-body" style="flex-direction:row;flex-wrap:wrap;gap:8px">
         <span class="hint">🖱️ <b style="color:var(--text)">Drag</b> to move · <b style="color:var(--text)">corner squares</b> resize · <b style="color:var(--text)">double-click</b> a text widget to edit it inline</span>
@@ -390,7 +392,9 @@ dialog::backdrop{background:rgba(0,0,0,.65);backdrop-filter:blur(3px)}
       <li>Edit the selected widget in <b>Properties</b>. Colors show their <b>RGB565</b> value live — that is exactly what the ST7789 receives.</li>
       <li>Copy the <b>Draw function</b> into your project and call it after <code>lcdInit()</code>. The <b>Full example</b> tab shows init + font loading too.</li>
       <li>Text uses <b>FontX</b> fonts from SPIFFS (e.g. <code>/fonts/ILGH16XB.FNT</code> in the repo's SPIFFS layout). Flash the <code>fonts/</code> folder and load with <code>InitFontx()</code>. Preview font sizes are approximate — the device renders the real FontX glyphs. The generated <code>lcdDrawString()</code> call anchors each glyph cell's bottom at <code>Y + baseline offset</code>, while the preview shows the top at <code>Y</code>; set the offset to your font's cell height (16 px for ILGH16XB, 24 px for ILGH24XB, 32 px for ILGH32XB).</li>
-      <li>Save your design any time with <b>⬇ JSON</b> and reload it with <b>⬆ JSON</b>.</li>
+      <li><b>Bitmap text:</b> choose <b>Rendering → Bitmap</b> on a text widget and pick a font — <b>5×7</b> (the attached <code>font5x7.h</code>), <b>10×14</b> or <b>15×21</b> (pre-enlarged versions of the same design). The generated code calls <code>&lt;font&gt;_draw_string()</code>, which reads that font's table; <b>View / download header</b> in Properties saves the matching <code>.h</code> (95 glyphs, ASCII 0x20–0x7F). Lit pixels are drawn as <code>scale × scale</code> blocks and <code>Y</code> is the top of the glyph.</li>
+      <li><b>Your font5x7.h:</b> the supplied header has a trailing backslash after the <code>]</code> row comment, which comments out the next row and shifts every glyph after <code>]</code> by one. The package includes a corrected copy; if you keep your own file, delete that backslash.</li>
+<li>Save your design any time with <b>⬇ JSON</b> and reload it with <b>⬆ JSON</b>.</li>
     </ol>
     <div class="divider"></div>
     <ul>
@@ -401,6 +405,15 @@ dialog::backdrop{background:rgba(0,0,0,.65);backdrop-filter:blur(3px)}
       <li>➤ Arrow heads follow the library geometry — the head's base sits at the start of the segment, so short arrows get wide heads.</li>
       <li>⚠️ <code>lcdDrawLine</code> on the device is always 1 px; the width slider only affects this preview.</li>
     </ul>
+  </div>
+</dialog>
+
+<dialog id="fontHeaderDialog">
+  <div class="modal-head"><h3 id="fontHeaderTitle">Bitmap font header</h3><div class="spacer" style="flex:1"></div><button class="btn small" id="btnCloseFontHeader">✕ Close</button></div>
+  <div class="modal-body">
+    <p id="fontHeaderInfo" style="margin:0"></p>
+    <pre id="fontHeaderPre"></pre>
+    <div class="prop-grid" style="margin-top:2px"><button class="btn small" id="btnCopyFontHeader">Copy header</button><button class="btn small" id="btnDownloadFontHeader">Download .h</button></div>
   </div>
 </dialog>
 
@@ -449,6 +462,130 @@ const DIRS = ["DIRECTION0","DIRECTION90","DIRECTION180","DIRECTION270"];
 const TYPE_LABEL = {text:"Text",pixel:"Pixel",line:"Line",rect:"Rect outline",fillrect:"Filled rect",
   circle:"Circle",fillcircle:"Filled circle",roundrect:"Round rect",triangle:"Triangle",
   arrow:"Arrow",progress:"Progress bar",divider:"H-Line"};
+
+// 5x7 bitmap font table (5 columns x 7 rows, bit 0 = top row)
+const FONT5X7 = [
+[0,0,0,0,0],
+[0,0,95,0,0],
+[0,7,0,7,0],
+[20,127,20,127,20],
+[36,42,127,42,18],
+[35,19,8,100,98],
+[54,73,86,32,80],
+[0,0,7,0,0],
+[0,30,33,0,0],
+[0,0,33,30,0],
+[20,8,62,8,20],
+[8,8,62,8,8],
+[0,80,48,0,0],
+[8,8,8,8,8],
+[0,96,96,0,0],
+[32,16,8,4,2],
+[62,81,73,69,62],
+[0,66,127,64,0],
+[66,97,81,73,70],
+[33,65,69,75,49],
+[24,20,18,127,16],
+[39,69,69,69,57],
+[60,74,73,73,48],
+[1,113,9,5,3],
+[54,73,73,73,54],
+[6,73,73,41,30],
+[0,54,54,0,0],
+[0,86,54,0,0],
+[8,20,34,65,0],
+[20,20,20,20,20],
+[0,65,34,20,8],
+[2,1,81,9,6],
+[50,73,121,65,62],
+[126,17,17,17,126],
+[127,73,73,73,54],
+[62,65,65,65,34],
+[127,65,65,34,28],
+[127,73,73,73,65],
+[127,9,9,9,1],
+[62,65,73,73,122],
+[127,8,8,8,127],
+[0,65,127,65,0],
+[32,64,65,63,1],
+[127,8,20,34,65],
+[127,64,64,64,64],
+[127,2,12,2,127],
+[127,4,8,16,127],
+[62,65,65,65,62],
+[127,9,9,9,6],
+[62,65,81,33,94],
+[127,9,25,41,70],
+[70,73,73,73,49],
+[1,1,127,1,1],
+[63,64,64,64,63],
+[31,32,64,32,31],
+[63,64,56,64,63],
+[99,20,8,20,99],
+[7,8,112,8,7],
+[97,81,73,69,67],
+[0,0,127,65,65],
+[2,4,8,16,32],
+[65,65,127,0,0],
+[4,2,1,2,4],
+[64,64,64,64,64],
+[0,3,2,0,0],
+[32,84,84,84,120],
+[127,72,68,68,56],
+[56,68,68,68,32],
+[56,68,68,72,127],
+[56,84,84,84,24],
+[8,126,9,1,2],
+[12,82,82,82,62],
+[127,8,4,4,120],
+[0,68,125,64,0],
+[32,64,68,61,0],
+[127,16,40,68,0],
+[0,65,127,64,0],
+[124,4,24,4,120],
+[124,8,4,4,120],
+[56,68,68,68,56],
+[124,20,20,20,8],
+[8,20,20,24,124],
+[124,8,4,4,8],
+[72,84,84,84,32],
+[4,63,68,64,32],
+[60,64,64,32,124],
+[28,32,64,32,28],
+[60,64,48,64,60],
+[68,40,16,40,68],
+[12,80,80,80,60],
+[68,100,84,76,68],
+[8,54,65,0,0],
+[0,0,127,0,0],
+[0,65,54,8,0],
+[2,1,2,4,2]
+];
+const FONT5X7_WIDTH=5, FONT5X7_HEIGHT=7, FONT5X7_START=32;
+
+// ---- bitmap font variants: each is a standalone table with its own header ----
+function enlargeFont(glyphs,w,h,f){
+  const ow=w*f;
+  return glyphs.map(src=>{
+    const out=[];
+    for(let c=0;c<ow;c++){
+      const v=src[Math.floor(c/f)];
+      let b=0;
+      for(let bit=0;bit<h;bit++) if(v&(1<<bit)) b |= ((1<<f)-1) << (bit*f);
+      out.push(b);
+    }
+    return out;
+  });
+}
+const FONT5X7_2X = enlargeFont(FONT5X7,5,7,2);   // 10 x 14, 14 bits per column
+const FONT5X7_3X = enlargeFont(FONT5X7,5,7,3);   // 15 x 21, 21 bits per column
+const BITMAP_DATA = {"5x7":FONT5X7,"10x14":FONT5X7_2X,"15x21":FONT5X7_3X};
+const BITMAP_FONTS = [
+  {id:"5x7", label:"5×7 (1×, attached font5x7.h)", w:5,h:7,start:32,count:95, cType:"uint8_t", arr:"FONT5X7", cArr:"font5x7", cW:"FONT5X7_WIDTH", cH:"FONT5X7_HEIGHT", cStart:"FONT5X7_START", cCount:"FONT5X7_COUNT", header:"font5x7.h"},
+  {id:"10x14", label:"10×14 (2× enlarged)", w:10,h:14,start:32,count:95, cType:"uint16_t", arr:"FONT5X7_2X", cArr:"font10x14", cW:"FONT10X14_WIDTH", cH:"FONT10X14_HEIGHT", cStart:"FONT10X14_START", cCount:"FONT10X14_COUNT", header:"font10x14.h"},
+  {id:"15x21", label:"15×21 (3× enlarged)", w:15,h:21,start:32,count:95, cType:"uint32_t", arr:"FONT5X7_3X", cArr:"font15x21", cW:"FONT15X21_WIDTH", cH:"FONT15X21_HEIGHT", cStart:"FONT15X21_START", cCount:"FONT15X21_COUNT", header:"font15x21.h"}
+];
+function bitmapFont(id){ return BITMAP_FONTS.find(f=>f.id===id) || BITMAP_FONTS[0]; }
 
 // ---------------- state ----------------
 const state = {
@@ -520,7 +657,7 @@ function makeObject(type){
   const cx = Math.round(state.display.w/2), cy = Math.round(state.display.h/2);
   const base = {id:uid(), name:nextName(type), type, visible:true, locked:false};
   switch(type){
-    case "text": return {...base,x:20,y:20,text:"Hello ST7789",color:"#FFFFFF",px:16,font:defaultFontVar(),direction:0,fill:false,fillColor:"#000000",underline:false,underlineColor:"#FFFFFF",lineH:20,base:16};
+    case "text": return {...base,x:20,y:20,text:"Hello ST7789",color:"#FFFFFF",px:16,font:defaultFontVar(),direction:0,fill:false,fillColor:"#000000",underline:false,underlineColor:"#FFFFFF",lineH:20,base:16,engine:"fontx",scale:1,gap:1,bfont:"5x7"};
     case "pixel": return {...base,x:cx,y:cy,color:"#FF0000"};
     case "line": return {...base,x1:cx-40,y1:cy,x2:cx+40,y2:cy,color:"#38BDF8",width:1};
     case "divider": return {...base,x1:8,y1:cy,x2:state.display.w-8,y2:cy,color:"#334155",width:1};
@@ -656,6 +793,31 @@ function drawObject(o, ghost){
       break; }
     case "text": {
       const lines = String(o.text).split("\n");
+      if(o.engine==="bitmap"){
+        const F=bitmapFont(o.bfont), glyphs=BITMAP_DATA[F.id];
+        const scale=Math.max(1,typeof o.scale==="number"?o.scale:1), gap=Math.max(0,typeof o.gap==="number"?o.gap:1);
+        const widths=lines.map(l=>Math.max(1,[...l].length)*(F.w+gap)*scale);
+        const tw=Math.max(...widths,1), th=lines.length*o.lineH;
+        textMetrics.set(o.id,{w:tw,h:th,bitmap:true});
+        ctx.save(); ctx.translate(o.x,o.y); ctx.fillStyle=o.color;
+        lines.forEach((line,i)=>{
+          let cx=0;
+          for(const ch of line){
+            const idx=ch.charCodeAt(0)-FONT5X7_START;
+            if(idx>=0 && idx<glyphs.length){
+              for(let col=0;col<F.w;col++){
+                const bits=glyphs[idx][col];
+                for(let row=0;row<F.h;row++){
+                  if(bits & (1<<row)) ctx.fillRect(cx+col*scale, i*o.lineH+row*scale, scale, scale);
+                }
+              }
+            }
+            cx += (F.w+gap)*scale;
+          }
+        });
+        ctx.restore();
+        break;
+      }
       ctx.font = `${o.px}px "JetBrains Mono", monospace`;
       ctx.textBaseline = "top";
       const widths = lines.map(l=>Math.ceil(ctx.measureText(l||" ").width));
@@ -680,7 +842,7 @@ function selBox(o){
     case "circle": case "fillcircle": return {x:o.x-o.r,y:o.y-o.r,w:o.r*2+1,h:o.r*2+1};
     case "triangle": { const m=Math.max(o.w,o.h); return {x:o.xc-m/2-4,y:o.yc-m/2-4,w:m+8,h:m+8}; }
     case "pixel": return {x:o.x-3,y:o.y-3,w:7,h:7};
-    case "text": { const m=textMetrics.get(o.id)||{w:60,h:o.lineH}; const vert=o.direction%2===1; return {x:o.x,y:o.y,w:vert?m.h:m.w,h:vert?m.w:m.h,rotated:true,dir:o.direction}; }
+    case "text": { const m=textMetrics.get(o.id)||{w:60,h:o.lineH}; if(m.bitmap) return {x:o.x,y:o.y,w:m.w,h:m.h}; const vert=o.direction%2===1; return {x:o.x,y:o.y,w:vert?m.h:m.w,h:vert?m.w:m.h,rotated:true,dir:o.direction}; }
   }
 }
 function drawSelection(o){
@@ -747,6 +909,7 @@ function pointIn(o,x,y,tol){
     case "triangle": { const m=Math.max(o.w,o.h)/2+tol; return Math.abs(x-o.xc)<=m&&Math.abs(y-o.yc)<=m; }
     case "pixel": return Math.abs(x-o.x)<=tol&&Math.abs(y-o.y)<=tol;
     case "text": { const m=textMetrics.get(o.id)||{w:60,h:o.lineH};
+      if(m.bitmap) return x>=o.x-tol&&x<=o.x+m.w+tol&&y>=o.y-tol&&y<=o.y+m.h+tol;
       let lx=x-o.x, ly=y-o.y; const a=-o.direction*Math.PI/2, c=Math.cos(a), s2=Math.sin(a);
       const rx=lx*c-ly*s2, ry=lx*s2+ly*c;
       return rx>=-tol&&ry>=-tol&&rx<=m.w+tol&&ry<=m.h+tol; }
@@ -853,18 +1016,34 @@ function renderProps(){
   switch(s.type){
     case "text":
       h+=`<div class="field"><label>Text (multi-line OK)</label><textarea data-prop="text" spellcheck="false">${escapeHtml(s.text)}</textarea></div>`;
-      h+=pair(numProp("X","x",s.x),numProp("Y","y",s.y));
-      h+=pair(numProp("Preview size","px",s.px,6,96),numProp("Line step","lineH",s.lineH,6,120));
-      h+=pair(numProp("Baseline offset","base",typeof s.base==="number"?s.base:16,0,120),`<div></div>`);
+      h+=`<div class="field"><label>Rendering</label><select data-prop="engine">
+          <option value="fontx" ${s.engine!=="bitmap"?"selected":""}>FontX (lcdDrawString)</option>
+          <option value="bitmap" ${s.engine==="bitmap"?"selected":""}>Bitmap (5×7 / 10×14 / 15×21)</option>
+        </select></div>`;
       h+=colorProp("Color","color",s.color);
-      h+=`<div class="field"><label>Font variable</label><input type="text" data-prop="font" value="${escapeHtml(s.font)}" class="mono" spellcheck="false"></div>`;
-      h+=`<div class="field"><label>Font direction</label><select data-prop="direction">
-          ${DIRS.map((d,i)=>`<option value="${i}" ${s.direction===i?"selected":""}>${d}</option>`).join("")}</select></div>`;
-      h+=`<label class="check"><input type="checkbox" data-prop="fill" ${s.fill?"checked":""}> Font fill <small>lcdSetFontFill</small></label>`;
-      if(s.fill) h+=colorProp("Fill color","fillColor",s.fillColor);
-      h+=`<label class="check"><input type="checkbox" data-prop="underline" ${s.underline?"checked":""}> Underline <small>lcdSetFontUnderLine</small></label>`;
-      if(s.underline) h+=colorProp("Underline color","underlineColor",s.underlineColor);
-      h+=`<p class="hint">Preview anchors the top of the text at <b style="color:var(--text)">Y</b>; the device draws each glyph cell ending at <b style="color:var(--text)">Y + baseline offset</b> (16 px for ILGH16XB, 24 px for ILGH24XB, 32 px for ILGH32XB). Adjust the offset when you switch FontX files. Preview glyphs are an approximation.</p>`;
+      if(s.engine==="bitmap"){
+        const BF=bitmapFont(s.bfont);
+        h+=`<div class="field"><label>Bitmap font</label><select data-prop="bfont">
+          ${BITMAP_FONTS.map(f=>`<option value="${f.id}" ${f.id===BF.id?"selected":""}>${f.label}</option>`).join("")}
+        </select></div>`;
+        h+=pair(numProp("X","x",s.x),numProp("Y","y",s.y));
+        h+=pair(numProp("Scale","scale",s.scale,1,8),numProp("Letter spacing","gap",s.gap,0,4));
+        h+=numProp("Line spacing (px)","lineH",s.lineH,7,120);
+        h+=`<div class="prop-grid"><button class="btn small" id="btnFontHeaderView">View / download header</button><button class="btn small" id="btnFontHeaderDownload">⬇ ${BF.header}</button></div>`;
+        h+=`<p class="hint">Glyphs are ${BF.w}×${BF.h} pixels from <code>${BF.header}</code>; lit pixels are drawn as <b style="color:var(--text)">scale × scale</b> blocks. <b style="color:var(--text)">Y</b> is the top of the glyph. Each font ships as its own header — download it to match the generated <code>${BF.cArr}_draw_string()</code> calls.</p>`;
+      } else {
+        h+=pair(numProp("X","x",s.x),numProp("Y","y",s.y));
+        h+=pair(numProp("Preview size","px",s.px,6,96),numProp("Line step","lineH",s.lineH,6,120));
+        h+=pair(numProp("Baseline offset","base",typeof s.base==="number"?s.base:16,0,120),`<div></div>`);
+        h+=`<div class="field"><label>Font variable</label><input type="text" data-prop="font" value="${escapeHtml(s.font)}" class="mono" spellcheck="false"></div>`;
+        h+=`<div class="field"><label>Font direction</label><select data-prop="direction">
+            ${DIRS.map((d,i)=>`<option value="${i}" ${s.direction===i?"selected":""}>${d}</option>`).join("")}</select></div>`;
+        h+=`<label class="check"><input type="checkbox" data-prop="fill" ${s.fill?"checked":""}> Font fill <small>lcdSetFontFill</small></label>`;
+        if(s.fill) h+=colorProp("Fill color","fillColor",s.fillColor);
+        h+=`<label class="check"><input type="checkbox" data-prop="underline" ${s.underline?"checked":""}> Underline <small>lcdSetFontUnderLine</small></label>`;
+        if(s.underline) h+=colorProp("Underline color","underlineColor",s.underlineColor);
+        h+=`<p class="hint">Preview anchors the top of the text at <b style="color:var(--text)">Y</b>; the device draws each glyph cell ending at <b style="color:var(--text)">Y + baseline offset</b> (16 px for ILGH16XB, 24 px for ILGH24XB, 32 px for ILGH32XB). Adjust the offset when you switch FontX files. Preview glyphs are an approximation.</p>`;
+      }
       break;
     case "pixel": h+=pair(numProp("X","x",s.x),numProp("Y","y",s.y))+colorProp("Color","color",s.color); break;
     case "line": case "divider":
@@ -905,6 +1084,8 @@ function renderProps(){
   box.innerHTML=h;
   $("propDup").onclick=duplicateSelected; $("propDel").onclick=deleteSelected;
   $("propFront").onclick=()=>moveToEnd(s.id,true); $("propBack").onclick=()=>moveToEnd(s.id,false);
+  if($("btnFontHeaderView")) $("btnFontHeaderView").onclick=()=>openFontHeader(s.bfont);
+  if($("btnFontHeaderDownload")){ const BF=bitmapFont(s.bfont); $("btnFontHeaderDownload").onclick=()=>downloadText(BF.header, bitmapHeaderSource(BF)); }
 }
 $("props").addEventListener("input", e=>{
   const el=e.target, s=sel(); if(!s||!el.dataset.prop) return;
@@ -912,7 +1093,8 @@ $("props").addEventListener("input", e=>{
   let v = el.type==="checkbox" ? el.checked : el.value;
   if(el.type==="number"||el.type==="range") v=parseInt(v,10);
   if(p==="direction") v=parseInt(v,10);
-  if((p==="text"||p==="name"||p==="font")) v=String(v);
+  if((p==="text"||p==="name"||p==="font"||p==="engine")) v=String(v);
+  if(p==="engine" && v==="bitmap" && (!s.lineH || s.lineH>12)) s.lineH=8;
   s[p]=v;
   // keep color inputs in sync + live 565 label
   if(el.type==="color"||(el.type==="text"&&/color/i.test(p))){
@@ -920,7 +1102,7 @@ $("props").addEventListener("input", e=>{
   }
   if(p==="value"){ const l=$("pvLab"); if(l) l.textContent=v; }
   render(); renderCode();
-  if(p==="fill"||p==="underline") renderProps();
+  if(p==="fill"||p==="underline"||p==="engine"||p==="bfont") renderProps();
   renderLayers();
 });
 $("props").addEventListener("change", e=>{ if(e.target.dataset.prop) pushHistory(); });
@@ -932,16 +1114,87 @@ function box_syncColor(el,prop,val){
 }
 
 // ---------------- CODEGEN ----------------
+function bitmapFontHelper(F){
+  const fn=`${F.cArr}_draw_string`;
+  return [
+`// ${F.w}x${F.h} bitmap font helper (${F.header}: ${F.w} columns x ${F.h} rows, bit 0 = top row)`,
+`static void ${fn}(TFT_t *dev, uint16_t x, uint16_t y, const char *s, uint16_t color, uint8_t scale, uint8_t gap) {`,
+`\tuint16_t cx = x;`,
+`\tfor (const char *p = s; *p; p++) {`,
+`\t\tuint8_t ch = (uint8_t)*p;`,
+`\t\tif (ch < ${F.cStart} || ch >= ${F.cStart} + ${F.cCount}) ch = ' ';`,
+`\t\tuint8_t idx = ch - ${F.cStart};`,
+`\t\tfor (uint8_t col = 0; col < ${F.cW}; col++) {`,
+`\t\t\tconst ${F.cType} bits = ${F.cArr}[idx][col];`,
+`\t\t\tfor (uint8_t row = 0; row < ${F.cH}; row++) {`,
+`\t\t\t\tif (bits & (1U << row)) {`,
+`\t\t\t\t\tuint16_t px = cx + (uint16_t)col * scale;`,
+`\t\t\t\t\tuint16_t py = y + (uint16_t)row * scale;`,
+`\t\t\t\t\tlcdDrawFillRect(dev, px, py, (uint16_t)(px + scale - 1), (uint16_t)(py + scale - 1), color);`,
+`\t\t\t\t}`,
+`\t\t\t}`,
+`\t\t}`,
+`\t\tcx += (uint16_t)(${F.cW} + gap) * scale;`,
+`\t}`,
+`}`,
+  ].join("\n");
+}
+// ---- bitmap font header export ----
+let fontHeaderCurrent=null;
+function bitmapHeaderSource(F){
+  const g=BITMAP_DATA[F.id];
+  const pad=F.cType==="uint32_t"?8:(F.cType==="uint16_t"?4:2);
+  const L=[];
+  L.push(`// Generated by ST7789 UI Designer`);
+  L.push(`// ${F.w}x${F.h} bitmap font: ${F.count} glyphs, ASCII 0x20-0x7F.`);
+  L.push(`// Each glyph is ${F.w} ${F.cType} values (one per column); bit 0 = top row, bit ${F.h-1} = bottom row.`);
+  L.push(`// The generated draw code calls ${F.cArr}_draw_string(), which reads this table.`);
+  L.push(`#ifndef ${F.cW}_H`);
+  L.push(`#define ${F.cW}_H`);
+  L.push(``);
+  L.push(`#include <stdint.h>`);
+  L.push(``);
+  L.push(`#define ${F.cW} ${F.w}`);
+  L.push(`#define ${F.cH} ${F.h}`);
+  L.push(`#define ${F.cStart} ${F.start}`);
+  L.push(`#define ${F.cCount} ${F.count}`);
+  L.push(``);
+  L.push(`static const ${F.cType} ${F.cArr}[${F.cCount}][${F.cW}] = {`);
+  g.forEach(r=>L.push("    {"+r.map(v=>"0x"+v.toString(16).toUpperCase().padStart(pad,"0")).join(", ")+"},"));
+  L.push(`};`);
+  L.push(``);
+  L.push(`#endif // ${F.cW}_H`);
+  return L.join("\n");
+}
+function downloadText(name,text){
+  const blob=new Blob([text],{type:"text/plain"});
+  const url=URL.createObjectURL(blob);
+  const a=document.createElement("a");
+  a.href=url; a.download=name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),1500);
+}
+function openFontHeader(id){
+  const F=bitmapFont(id); fontHeaderCurrent=F;
+  $("fontHeaderTitle").textContent=`${F.w}×${F.h} bitmap font — ${F.header}`;
+  $("fontHeaderInfo").textContent=`${F.count} glyphs (ASCII 0x20–0x7F). The generated draw code includes this header and calls ${F.cArr}_draw_string(); each column stores ${F.h} pixels in ${F.cType}.`;
+  $("fontHeaderPre").textContent=bitmapHeaderSource(F);
+  $("fontHeaderDialog").showModal();
+}
 function genDraw(){
   const fn=cIdent($("funcName").value,"draw_ui");
   const dv=cIdent($("devVar").value,"dev");
   const comments=$("optComments").checked, clear=$("optClear").checked;
   const {w,h,ox,oy,bg}=state.display;
-  const fonts=[...new Set(state.objects.filter(o=>o.type==="text"&&o.visible).map(o=>cIdent((o.font||"fx16G").trim(),"fx16G")))];
+  const fontTexts=state.objects.filter(o=>o.type==="text"&&o.visible&&o.engine!=="bitmap");
+  const bitmapTexts=state.objects.filter(o=>o.type==="text"&&o.visible&&o.engine==="bitmap");
+  const bitmapFonts=[...new Set(bitmapTexts.map(o=>bitmapFont(o.bfont).id))].map(bitmapFont);
+  const fonts=[...new Set(fontTexts.map(o=>cIdent((o.font||"fx16G").trim(),"fx16G")))];
   const sig = fonts.length? [...new Set([dv,...fonts])] : [dv];
   let L=[];
   L.push(`// Generated by ST7789 UI Designer`);
   L.push(`// Display ${w}x${h}, offset(${ox},${oy}) — nopnop2002/esp-idf-st7789`);
+  if(bitmapFonts.length) L.push(`// Bitmap text: requires ${bitmapFonts.map(f=>`#include "${f.header}"`).join(" + ")}`);
+  bitmapFonts.forEach(f=>L.push(bitmapFontHelper(f)));
   L.push(`void ${fn}(TFT_t *${dv}${fonts.map(f=>`, FontxFile *${f}`).join("")}) {`);
   if(clear) L.push(`\tlcdFillScreen(${dv}, ${cColor(bg)});`);
   if(clear&&state.objects.length) L.push("");
@@ -963,9 +1216,17 @@ function genDraw(){
       case "triangle": L.push(c("triangle")+`\tlcdDrawTriangle(${dv}, ${o.xc}, ${o.yc}, ${o.w}, ${o.h}, ${o.angle}, ${cColor(o.color)});`); break;
       case "arrow": L.push(c("arrow")+`\t${o.filled?"lcdDrawFillArrow":"lcdDrawArrow"}(${dv}, ${o.x0}, ${o.y0}, ${o.x1}, ${o.y1}, ${o.w}, ${cColor(o.color)});`); break;
       case "text": {
+        let t=c("text");
+        if(o.engine==="bitmap"){
+          const BF=bitmapFont(o.bfont);
+          const scale=Math.max(1,Math.min(8,typeof o.scale==="number"?o.scale:1)), gap=Math.max(0,Math.min(4,typeof o.gap==="number"?o.gap:1));
+          String(o.text).split("\n").forEach((ln,i)=>{
+            t+=`\t${BF.cArr}_draw_string(${dv}, ${o.x}, ${o.y+i*o.lineH}, "${escC(ln)}", ${cColor(o.color)}, ${scale}, ${gap});\n`;
+          });
+          L.push(t.trimEnd()); break;
+        }
         const f=cIdent((o.font||"fx16G").trim(),"fx16G");
         const by=o.y+(typeof o.base==="number"?o.base:16);
-        let t=c("text");
         if(o.direction!==curDir){ t+=`\tlcdSetFontDirection(${dv}, ${DIRS[o.direction]});\n`; curDir=o.direction; }
         if(o.fill) t+=`\tlcdSetFontFill(${dv}, ${cColor(o.fillColor)});\n`;
         if(o.underline) t+=`\tlcdSetFontUnderLine(${dv}, ${cColor(o.underlineColor)});\n`;
@@ -1005,7 +1266,10 @@ function genFull(){
   const fn=cIdent($("funcName").value,"draw_ui");
   const {w,h,ox,oy}=state.display;
   const P=id=>parseInt($(id).value,10);
-  const fonts=[...new Set(state.objects.filter(o=>o.type==="text"&&o.visible).map(o=>cIdent((o.font||"fx16G").trim(),"fx16G")))];
+  const fontTexts=state.objects.filter(o=>o.type==="text"&&o.visible&&o.engine!=="bitmap");
+  const bitmapTexts=state.objects.filter(o=>o.type==="text"&&o.visible&&o.engine==="bitmap");
+  const bitmapFonts=[...new Set(bitmapTexts.map(o=>bitmapFont(o.bfont).id))].map(bitmapFont);
+  const fonts=[...new Set(fontTexts.map(o=>cIdent((o.font||"fx16G").trim(),"fx16G")))];
   const ff=$("fontFile").value||"/fonts/ILGH16XB.FNT";
   const decl = fonts.length? fonts.map(f=>`FontxFile ${f}[2];`).join("\n")+"\n" : "";
   const init = fonts.length? fonts.map(f=>`\tInitFontx(${f}, "${escC(ff)}", ""); // mount SPIFFS first`).join("\n")+"\n" : "";
@@ -1014,6 +1278,7 @@ function genFull(){
 #include "freertos/task.h"
 #include "st7789.h"
 #include "fontx.h"
+${bitmapFonts.length?bitmapFonts.map(f=>`#include "${f.header}"`).join("\n")+"\n":""}
 
 // ---- wiring (adjust to your board) ----
 #define GPIO_MOSI  ${P("pinMOSI")}
@@ -1162,6 +1427,10 @@ function normalizeText(o){
   if(typeof o.lineH!=="number") o.lineH=20;
   if(typeof o.px!=="number") o.px=16;
   if(typeof o.direction!=="number") o.direction=0;
+  if(o.engine!=="bitmap" && o.engine!=="fontx") o.engine="fontx";
+  if(typeof o.scale!=="number" || o.scale<1) o.scale=1;
+  if(typeof o.gap!=="number" || o.gap<0) o.gap=1;
+  if(o.engine==="bitmap" && !bitmapFont(o.bfont)) o.bfont="5x7";
 }
 function loadDemo(kind){
   counters={};
@@ -1231,6 +1500,10 @@ window.addEventListener("resize",()=>{ if(state.zoomMode==="fit") render(); });
 $("btnHelp").onclick=()=>$("helpDialog").showModal();
 $("btnCloseHelp").onclick=()=>$("helpDialog").close();
 $("helpDialog").addEventListener("click",e=>{ if(e.target===e.currentTarget) e.currentTarget.close(); });
+$("btnCloseFontHeader").onclick=()=>$("fontHeaderDialog").close();
+$("fontHeaderDialog").addEventListener("click",e=>{ if(e.target===e.currentTarget) e.currentTarget.close(); });
+$("btnCopyFontHeader").onclick=async()=>{ try{ await navigator.clipboard.writeText($("fontHeaderPre").textContent); toast("Header copied"); }catch(err){ const r=document.createRange(); r.selectNodeContents($("fontHeaderPre")); const s=window.getSelection(); s.removeAllRanges(); s.addRange(r); } };
+$("btnDownloadFontHeader").onclick=()=>{ if(fontHeaderCurrent) downloadText(fontHeaderCurrent.header, bitmapHeaderSource(fontHeaderCurrent)); };
 
 document.addEventListener("keydown",e=>{
   const tag=(e.target.tagName||"").toLowerCase();
