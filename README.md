@@ -46,6 +46,11 @@ and can be zoomed manually from 0.5× to 12×.
   head sits at the start of the segment.
 - Preview text uses a monospace approximation; the device renders the actual
   FontX glyphs.
+- Extra includes: the **Extra includes** box in the Codegen panel adds one line
+  per entry to the top of the generated file, after `<stdio.h>`/`<string.h>` and
+  before the FreeRTOS/driver includes. A bare name is wrapped in angle brackets
+  (`driver/gpio.h` → `#include <driver/gpio.h>`); a line that already starts with
+  `#include` is passed through unchanged. The list is saved with the layout JSON.
 
 ## Text widgets: label and value
 
@@ -53,49 +58,72 @@ Text widgets have two content modes, chosen in the properties panel:
 
 - **Label** (default) keeps the literal string. Multiline text is emitted as one
   `lcdDrawString` per line, advancing `y` by the line height.
-- **Value** binds the widget to a variable that holds a number or a string. The
-  widget draws the buffer instead of a string literal, and a setter function is
-  emitted so you can update it at runtime.
+- **Value** makes the widget driven by a variable you own. The widget's initial
+  text is what `draw_ui()` renders at boot; a setter function is emitted so you
+  can push new values at runtime.
 
-In value mode the properties panel adds **Buffer size**, **Variable name** and
-**Setter value type**:
+In value mode the properties panel adds:
 
-- The variable name is generated from the widget name (lower-case, underscores,
-  de-duplicated so two widgets never share a name) and can be edited. Names are
-  sanitised to C identifiers.
-- **Buffer size** ranges from 4 to 128 (default 16). It sets the declared array
-  length; strings are truncated to `size - 1` characters and always
-  NUL-terminated.
-- **Setter value type** selects the setter parameter: `string` (`const char *`),
-  `int` or `float`. Integer and float setters format with `snprintf` (`%d`,
-  `%.1f`); string setters copy with `strncpy` and then force
-  `buffer[size - 1] = '\0'`.
+- **Buffer size** (4–128, default 16). This is the size of the local buffer the
+  setter formats into; strings are truncated to `size - 1` characters and are
+  always NUL-terminated.
+- **Setter name**. It becomes `ui_set_<name>` and only labels the function — no
+  global variable is declared, so it never clashes with a variable of your own
+  (it is still de-duplicated against the other value widgets in the layout).
+- **Setter value type**: `string` (`const char *`), `int` or `float`.
 
-The generated code for a value widget looks like this (FontX example):
+Generated code for a value widget (FontX example):
 
 ```c
-char temp[16] = "24.6";              // variable name edited to "temp"; declared in the full example
-...
-lcdDrawString(dev, fx16G, 20, 36, (uint8_t*)temp, WHITE);
-...
+// draw_ui(): the widget's initial text, as typed in the designer
+lcdDrawString(dev, fx16G, 20, 36, (uint8_t*)"24.6", WHITE);
+
 // ---- value text setters ----
-void ui_set_temp(TFT_t *dev, FontxFile *fx16G, const char *value) {
-    strncpy(temp, value, sizeof(temp) - 1);
-    temp[sizeof(temp) - 1] = '\0';
-    lcdDrawString(dev, fx16G, 20, 36, (uint8_t*)temp, WHITE);
+void ui_set_temp(TFT_t *dev, FontxFile *fx16G, float value) {
+    char buf[16];
+    snprintf(buf, sizeof(buf), "%.1f", value);
+    // erase the previous value's footprint
+    lcdDrawFillRect(dev, 20, 20, 43, 35, rgb565(11, 16, 32));
+    lcdDrawString(dev, fx16G, 20, 36, (uint8_t*)buf, WHITE);
 }
 ```
 
-Buffer declarations appear in the **Full example** tab; the setters are appended
-after `draw_ui()` in the **Draw** tab. Setters are emitted only for visible value
-widgets, so a hidden widget's variable is not redrawn. In bitmap mode the setter
-calls `<font>_draw_string()` instead of `lcdDrawString()` and takes no
-`FontxFile *` parameter.
+Call the setter whenever the reading changes; the buffer is local, so it only
+has to live for the duration of the draw call:
+
+```c
+ui_set_temp(dev, fx16G, sensor_temperature);
+```
+
+`string` setters take `const char *value` and copy with `strncpy`; `int` and
+`float` setters format with `snprintf` (`%d`, `%.1f`). Because no global buffer
+is declared, there is no size mismatch between your variable and the widget and
+no state to keep in sync. In bitmap mode the setter calls `<font>_draw_string()`
+instead of `lcdDrawString()` and takes no `FontxFile *` parameter.
+
+**Erasing the old value.** The setter paints a filled rectangle over the
+previous value's footprint before drawing the new one, so a shorter reading
+cannot leave trailing digits on the panel. The strip is one line high — the
+glyph height (`font height × scale`) in bitmap mode, or the baseline offset in
+FontX mode — and its width is the **Erase width** property (default: the width
+of the widget's initial text, in pixels). Because the erase is at least as wide
+as anything previously drawn, a value that grows later is still fully covered
+by its own draw. The rectangle is filled with **Erase colour**, which defaults
+to the screen background; set it to the colour of the panel behind the widget
+if the text sits on a filled area. Rotated text (`Font direction` other than
+horizontal) skips the erase, because `lcdDrawFillRect` cannot follow a rotated
+baseline — for rotated widgets, keep the displayed value width stable instead.
+
+Two practical notes: `draw_ui()` still draws the initial literal, so call the
+setter once after `draw_ui()` if you want the real variable's value on screen at
+startup; and the setters are emitted after `draw_ui()`, so call them from a
+function defined later in the file (e.g. `app_main`) or add a prototype.
 
 ## Bitmap font mode
 
-Text widgets can use a plain 5×7-style bitmap table instead of FontX. Select
-**Rendering → Bitmap** on a text widget and choose a font:
+Text widgets render with a plain 5×7-style bitmap table by default (see the
+font table below). Switch **Rendering → FontX** on a text widget for SPIFFS fonts,
+or stay on Bitmap and pick a larger face:
 
 | Font | Glyph grid | Table type | Header |
 | --- | --- | --- | --- |

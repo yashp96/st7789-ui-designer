@@ -361,6 +361,10 @@ dialog::backdrop{background:rgba(0,0,0,.65);backdrop-filter:blur(3px)}
         </div>
         <div class="field"><label>Font file (SPIFFS)</label><input type="text" id="fontFile" value="/fonts/ILGH16XB.FNT" class="mono" spellcheck="false"></div>
         <p class="hint">Path as seen on the device. The repo mounts its font partition at <code>/fonts</code>; use <code>/spiffs/fonts/...</code> if you mount SPIFFS at <code>/spiffs</code>.</p>
+        <div class="divider"></div>
+        <div class="section-title">Extra includes (top of the C file)</div>
+        <div class="field"><textarea id="extraIncludes" rows="3" spellcheck="false" placeholder="e.g. driver/gpio.h"></textarea></div>
+        <p class="hint">One per line. Each line is emitted after the standard headers as <code>#include &lt;…&gt;</code>; write a full <code>#include …</code> line to pass it through unchanged.</p>
       </div>
     </div>
 
@@ -391,8 +395,8 @@ dialog::backdrop{background:rgba(0,0,0,.65);backdrop-filter:blur(3px)}
       <li>Add widgets from the left panel, drag them into place on the simulated screen. Use <b>Layers</b> to reorder (top of the list = drawn last = on top), hide or lock items.</li>
       <li>Edit the selected widget in <b>Properties</b>. Colors show their <b>RGB565</b> value live — that is exactly what the ST7789 receives.</li>
       <li>Copy the <b>Draw function</b> into your project and call it after <code>lcdInit()</code>. The <b>Full example</b> tab shows init + font loading too.</li>
-      <li>Text uses <b>FontX</b> fonts from SPIFFS (e.g. <code>/fonts/ILGH16XB.FNT</code> in the repo's SPIFFS layout). Flash the <code>fonts/</code> folder and load with <code>InitFontx()</code>. Preview font sizes are approximate — the device renders the real FontX glyphs. The generated <code>lcdDrawString()</code> call anchors each glyph cell's bottom at <code>Y + baseline offset</code>, while the preview shows the top at <code>Y</code>; set the offset to your font's cell height (16 px for ILGH16XB, 24 px for ILGH24XB, 32 px for ILGH32XB).</li>
-      <li><b>Label vs value:</b> a text widget's <b>Content</b> selector switches between <b>Label</b> (a fixed string) and <b>Value</b> (a variable holding a number or a string). Value mode declares a buffer, adds <b>Buffer size</b>, <b>Variable name</b> and <b>Setter value type</b> (string / int / float), and emits <code>ui_set_&lt;name&gt;()</code>, which copies the new value into the buffer and redraws only that widget — call it whenever the reading changes.</li>
+      <li>New text widgets default to the bitmap renderer (<b>5×7</b>); switch <b>Rendering → FontX</b> for SPIFFS fonts. When using FontX, text uses <b>FontX</b> fonts from SPIFFS (e.g. <code>/fonts/ILGH16XB.FNT</code> in the repo's SPIFFS layout). Flash the <code>fonts/</code> folder and load with <code>InitFontx()</code>. Preview font sizes are approximate — the device renders the real FontX glyphs. The generated <code>lcdDrawString()</code> call anchors each glyph cell's bottom at <code>Y + baseline offset</code>, while the preview shows the top at <code>Y</code>; set the offset to your font's cell height (16 px for ILGH16XB, 24 px for ILGH24XB, 32 px for ILGH32XB).</li>
+      <li><b>Label vs value:</b> a text widget's <b>Content</b> selector switches between <b>Label</b> (a fixed string) and <b>Value</b> (a widget driven by a variable you own). Value mode adds <b>Buffer size</b>, <b>Setter name</b> and <b>Setter value type</b> (string / int / float) and emits <code>ui_set_&lt;name&gt;()</code>, which formats the value into a local buffer, erases the previous value's footprint (a strip of <b>Erase width</b> × one line in <b>Erase colour</b>), and redraws only that widget. The name only labels the setter — it does not declare a global; call <code>ui_set_&lt;name&gt;(&lt;dev&gt;, &lt;font&gt;, your_variable)</code> whenever the value changes.</li>
       <li><b>Bitmap text:</b> choose <b>Rendering → Bitmap</b> on a text widget and pick a font — <b>5×7</b> (the attached <code>font5x7.h</code>), <b>10×14</b> or <b>15×21</b> (pre-enlarged versions of the same design). The generated code calls <code>&lt;font&gt;_draw_string()</code>, which reads that font's table; <b>View / download header</b> in Properties saves the matching <code>.h</code> (95 glyphs, ASCII 0x20–0x7F). Lit pixels are drawn as <code>scale × scale</code> blocks and <code>Y</code> is the top of the glyph.</li>
       <li><b>Your font5x7.h:</b> the supplied header has a trailing backslash after the <code>]</code> row comment, which comments out the next row and shifts every glyph after <code>]</code> by one. The package includes a corrected copy; if you keep your own file, delete that backslash.</li>
 <li>Save your design any time with <b>⬇ JSON</b> and reload it with <b>⬆ JSON</b>.</li>
@@ -587,6 +591,18 @@ const BITMAP_FONTS = [
   {id:"15x21", label:"15×21 (3× enlarged)", w:15,h:21,start:32,count:95, cType:"uint32_t", arr:"FONT5X7_3X", cArr:"font15x21", cW:"FONT15X21_WIDTH", cH:"FONT15X21_HEIGHT", cStart:"FONT15X21_START", cCount:"FONT15X21_COUNT", header:"font15x21.h"}
 ];
 function bitmapFont(id){ return BITMAP_FONTS.find(f=>f.id===id) || BITMAP_FONTS[0]; }
+// Display width of a text widget's current content, used to size the erase strip.
+function textContentWidth(o){
+  const lines=String(o.text==null?"":o.text).split("\n");
+  if(o.engine==="bitmap"){
+    const F=bitmapFont(o.bfont);
+    const scale=Math.max(1,Math.min(8,typeof o.scale==="number"?o.scale:1));
+    const gap=Math.max(0,typeof o.gap==="number"?o.gap:1);
+    return Math.max(1, Math.max(...lines.map(l=>Math.max(1,[...l].length)*(F.w+gap)*scale)));
+  }
+  const px=typeof o.px==="number"?o.px:16;
+  return Math.max(1, Math.max(...lines.map(l=>Math.ceil(String(l||" ").length*px*0.6))));
+}
 
 // ---------------- state ----------------
 const state = {
@@ -594,15 +610,27 @@ const state = {
   objects:[], selectedId:null,
   zoomMode:"fit", zoom:2,
   codeTab:"draw",
+  extraIncludes:[],
 };
 let uidCounter = 1;
 const uid = () => "w" + (uidCounter++) + "_" + Date.now().toString(36);
 const sel = () => state.objects.find(o=>o.id===state.selectedId) || null;
 const textMetrics = new Map(); // id -> {w,h} in display px
+// Line advance for a text widget. Bitmap glyphs can never be tighter than one
+// glyph cell or the lines overwrite each other; FontX keeps the user's step.
+function textLineStep(o){
+  const base=typeof o.lineH==="number"?o.lineH:20;
+  if(o.engine==="bitmap"){
+    const F=bitmapFont(o.bfont);
+    const scale=Math.max(1,Math.min(8,typeof o.scale==="number"?o.scale:1));
+    return Math.max(base, F.h*scale);
+  }
+  return base;
+}
 
 // ---------------- history ----------------
 const hist = {stack:[], idx:-1};
-function snapshot(){ return JSON.stringify({d:state.display,o:state.objects}); }
+function snapshot(){ return JSON.stringify({d:state.display,o:state.objects,x:state.extraIncludes||[]}); }
 function pushHistory(){
   hist.stack = hist.stack.slice(0, hist.idx+1);
   hist.stack.push(snapshot());
@@ -612,9 +640,9 @@ function pushHistory(){
 }
 function restore(s){
   const data = JSON.parse(s);
-  state.display = data.d; state.objects = data.o;
+  state.display = data.d; state.objects = data.o; state.extraIncludes = data.x||[];
   if(!sel()) state.selectedId = null;
-  syncDisplayInputs(); updateAll();
+  syncDisplayInputs(); syncCodegenInputs(); updateAll();
 }
 function undo(){ if(hist.idx>0){ hist.idx--; restore(hist.stack[hist.idx]); } updateUndoBtns(); }
 function redo(){ if(hist.idx<hist.stack.length-1){ hist.idx++; restore(hist.stack[hist.idx]); } updateUndoBtns(); }
@@ -667,7 +695,7 @@ function makeObject(type){
   const cx = Math.round(state.display.w/2), cy = Math.round(state.display.h/2);
   const base = {id:uid(), name:nextName(type), type, visible:true, locked:false};
   switch(type){
-    case "text": return {...base,x:20,y:20,text:"Hello ST7789",color:"#FFFFFF",px:16,font:defaultFontVar(),direction:0,fill:false,fillColor:"#000000",underline:false,underlineColor:"#FFFFFF",lineH:20,base:16,engine:"fontx",scale:1,gap:1,bfont:"5x7",kind:"label"};
+    case "text": return {...base,x:20,y:20,text:"Hello ST7789",color:"#FFFFFF",px:16,font:defaultFontVar(),direction:0,fill:false,fillColor:"#000000",underline:false,underlineColor:"#FFFFFF",lineH:8,base:16,engine:"bitmap",scale:1,gap:1,bfont:"5x7",kind:"label"};
     case "pixel": return {...base,x:cx,y:cy,color:"#FF0000"};
     case "line": return {...base,x1:cx-40,y1:cy,x2:cx+40,y2:cy,color:"#38BDF8",width:1};
     case "divider": return {...base,x1:8,y1:cy,x2:state.display.w-8,y2:cy,color:"#334155",width:1};
@@ -805,9 +833,10 @@ function drawObject(o, ghost){
       const lines = String(o.text).split("\n");
       if(o.engine==="bitmap"){
         const F=bitmapFont(o.bfont), glyphs=BITMAP_DATA[F.id];
-        const scale=Math.max(1,typeof o.scale==="number"?o.scale:1), gap=Math.max(0,typeof o.gap==="number"?o.gap:1);
+        const scale=Math.max(1,Math.min(8,typeof o.scale==="number"?o.scale:1)), gap=Math.max(0,typeof o.gap==="number"?o.gap:1);
+        const step=textLineStep(o);
         const widths=lines.map(l=>Math.max(1,[...l].length)*(F.w+gap)*scale);
-        const tw=Math.max(...widths,1), th=lines.length*o.lineH;
+        const tw=Math.max(...widths,1), th=(lines.length-1)*step+F.h*scale;
         textMetrics.set(o.id,{w:tw,h:th,bitmap:true});
         ctx.save(); ctx.translate(o.x,o.y); ctx.fillStyle=o.color;
         lines.forEach((line,i)=>{
@@ -818,7 +847,7 @@ function drawObject(o, ghost){
               for(let col=0;col<F.w;col++){
                 const bits=glyphs[idx][col];
                 for(let row=0;row<F.h;row++){
-                  if(bits & (1<<row)) ctx.fillRect(cx+col*scale, i*o.lineH+row*scale, scale, scale);
+                  if(bits & (1<<row)) ctx.fillRect(cx+col*scale, i*step+row*scale, scale, scale);
                 }
               }
             }
@@ -1033,13 +1062,15 @@ function renderProps(){
       if(s.kind==="value"){
         const vn=cIdent((s.varName||"value").trim(),"value");
         h+=numProp("Buffer size","bufSize",typeof s.bufSize==="number"?s.bufSize:16,4,128);
-        h+=`<div class="field"><label>Variable name</label><input type="text" data-prop="varName" value="${escapeHtml(s.varName||"")}" class="mono" spellcheck="false"></div>`;
+        h+=`<div class="field"><label>Setter name</label><input type="text" data-prop="varName" value="${escapeHtml(s.varName||"")}" class="mono" spellcheck="false"></div>`;
         h+=`<div class="field"><label>Setter value type</label><select data-prop="setterType">
             <option value="string" ${(s.setterType||"string")==="string"?"selected":""}>String (const char *)</option>
             <option value="int" ${s.setterType==="int"?"selected":""}>Integer (int)</option>
             <option value="float" ${s.setterType==="float"?"selected":""}>Float (float)</option>
           </select></div>`;
-        h+=`<p class="hint">Declares <code>char ${vn}[${typeof s.bufSize==="number"?s.bufSize:16}]</code> and emits <code>ui_set_${vn}(TFT_t *dev${s.engine==="bitmap"?"":", FontxFile *…"}, value)</code>; the setter copies the value into the buffer and redraws this widget.</p>`;
+        h+=numProp("Erase width (px)","eraseW",typeof s.eraseW==="number"?s.eraseW:1,1,state.display.w);
+        h+=colorProp("Erase colour","eraseColor",s.eraseColor);
+        h+=`<p class="hint">Emits <code>ui_set_${vn}(TFT_t *dev${s.engine==="bitmap"?"":", FontxFile *…"}, value)</code>; the setter first fills a <code>${typeof s.eraseW==="number"?s.eraseW:1}</code> px strip at the widget's height with the erase colour, then draws the new value. The name only labels the setter — pass your own variable when calling it.</p>`;
       }
       h+=`<div class="field"><label>Rendering</label><select data-prop="engine">
           <option value="fontx" ${s.engine!=="bitmap"?"selected":""}>FontX (lcdDrawString)</option>
@@ -1120,16 +1151,26 @@ $("props").addEventListener("input", e=>{
   if(p==="direction") v=parseInt(v,10);
   if((p==="text"||p==="name"||p==="font"||p==="engine"||p==="kind")) v=String(v);
   if(p==="varName") v=cIdent(v,"value");
-  if(p==="kind" && v==="value" && !s.varName) s.varName=slugify(s.name||s.text||"value");
+  if(p==="kind" && v==="value"){
+    if(!s.varName) s.varName=slugify(s.name||s.text||"value");
+    if(typeof s.eraseW!=="number" || s.eraseW<1) s.eraseW=Math.max(1, Math.min(state.display.w, textContentWidth(s)));
+    if(typeof s.eraseColor!=="string" || !s.eraseColor) s.eraseColor=state.display.bg||"#000000";
+  }
   if(p==="engine" && v==="bitmap" && (!s.lineH || s.lineH>12)) s.lineH=8;
   s[p]=v;
+  if(s.engine==="bitmap"){
+    const F=bitmapFont(s.bfont);
+    const sc=Math.max(1,Math.min(8,typeof s.scale==="number"?s.scale:1));
+    const need=F.h*sc;
+    if(typeof s.lineH!=="number" || s.lineH<need) s.lineH=need;
+  }
   // keep color inputs in sync + live 565 label
   if(el.type==="color"||(el.type==="text"&&/color/i.test(p))){
     box_syncColor(el,p,v);
   }
   if(p==="value"){ const l=$("pvLab"); if(l) l.textContent=v; }
   render(); renderCode();
-  if(p==="fill"||p==="underline"||p==="engine"||p==="bfont"||p==="kind"||p==="setterType") renderProps();
+  if(p==="fill"||p==="underline"||p==="engine"||p==="bfont"||p==="lineH"||p==="kind"||p==="setterType") renderProps();
   renderLayers();
 });
 $("props").addEventListener("change", e=>{ if(e.target.dataset.prop) pushHistory(); });
@@ -1211,31 +1252,48 @@ function valueSetters(dv, valueNames){
   const vals=state.objects.filter(o=>o.type==="text"&&o.visible&&o.kind==="value");
   if(!vals.length) return [];
   const L=[`// ---- value text setters ----`,
-    `// Buffers hold the current text; call these to update a value and redraw the widget.`];
+    `// Each setter erases the previous value's footprint, then formats the new one into a local buffer and redraws.`];
   vals.forEach(o=>{
     const v=valueNames.get(o.id); if(!v) return;
     const type=o.setterType==="int"?"int":o.setterType==="float"?"float":"const char *";
+    const size=typeof o.bufSize==="number"?o.bufSize:16;
     const params=[`TFT_t *${dv}`];
     if(o.engine!=="bitmap") params.push(`FontxFile *${cIdent((o.font||"fx16G").trim(),"fx16G")}`);
     params.push(type==="const char *"?"const char *value":`${type} value`);
     L.push(`void ui_set_${v}(${params.join(", ")}) {`);
+    L.push(`    char buf[${size}];`);
     if(type==="const char *"){
-      L.push(`    strncpy(${v}, value, sizeof(${v}) - 1);`);
-      L.push(`    ${v}[sizeof(${v}) - 1] = '\\0';`);
+      L.push(`    strncpy(buf, value, sizeof(buf) - 1);`);
+      L.push(`    buf[sizeof(buf) - 1] = '\\0';`);
     } else {
-      L.push(`    snprintf(${v}, sizeof(${v}), "${type==="int"?"%d":"%.1f"}", value);`);
+      L.push(`    snprintf(buf, sizeof(buf), "${type==="int"?"%d":"%.1f"}", value);`);
+    }
+    const nlines=String(o.text==null?"":o.text).split("\n").length;
+    let eh;
+    if(o.engine==="bitmap"){
+      const BF=bitmapFont(o.bfont);
+      const scale=Math.max(1,Math.min(8,typeof o.scale==="number"?o.scale:1));
+      eh=(nlines-1)*textLineStep(o)+BF.h*scale;
+    } else {
+      const base=typeof o.base==="number"?o.base:16;
+      eh=(nlines-1)*(typeof o.lineH==="number"?o.lineH:20)+base;
+    }
+    if(!o.direction){
+      const ew=typeof o.eraseW==="number"&&o.eraseW>0?Math.round(o.eraseW):1;
+      L.push(`    // erase the previous value's footprint`);
+      L.push(`    lcdDrawFillRect(${dv}, ${o.x}, ${o.y}, ${o.x+ew-1}, ${o.y+eh-1}, ${cColor(o.eraseColor)});`);
     }
     if(o.engine==="bitmap"){
       const BF=bitmapFont(o.bfont);
-      const scale=Math.max(1,Math.min(8,typeof o.scale==="number"?o.scale:1)), gap=Math.max(0,Math.min(4,typeof o.gap==="number"?o.gap:1));
-      L.push(`    ${BF.cArr}_draw_string(${dv}, ${o.x}, ${o.y}, ${v}, ${cColor(o.color)}, ${scale}, ${gap});`);
+      const scale=Math.max(1,Math.min(8,typeof o.scale==="number"?o.scale:1)), gap=Math.max(0,typeof o.gap==="number"?o.gap:1);
+      L.push(`    ${BF.cArr}_draw_string(${dv}, ${o.x}, ${o.y}, buf, ${cColor(o.color)}, ${scale}, ${gap});`);
     } else {
       const f=cIdent((o.font||"fx16G").trim(),"fx16G");
       const by=o.y+(typeof o.base==="number"?o.base:16);
       if(o.direction) L.push(`    lcdSetFontDirection(${dv}, ${DIRS[o.direction]});`);
       if(o.fill) L.push(`    lcdSetFontFill(${dv}, ${cColor(o.fillColor)});`);
       if(o.underline) L.push(`    lcdSetFontUnderLine(${dv}, ${cColor(o.underlineColor)});`);
-      L.push(`    lcdDrawString(${dv}, ${f}, ${o.x}, ${by}, (uint8_t*)${v}, ${cColor(o.color)});`);
+      L.push(`    lcdDrawString(${dv}, ${f}, ${o.x}, ${by}, (uint8_t*)buf, ${cColor(o.color)});`);
       if(o.underline) L.push(`    lcdUnsetFontUnderLine(${dv});`);
       if(o.fill) L.push(`    lcdUnsetFontFill(${dv});`);
       if(o.direction) L.push(`    lcdSetFontDirection(${dv}, DIRECTION0);`);
@@ -1284,31 +1342,24 @@ function genDraw(){
       case "arrow": L.push(c("arrow")+`\t${o.filled?"lcdDrawFillArrow":"lcdDrawArrow"}(${dv}, ${o.x0}, ${o.y0}, ${o.x1}, ${o.y1}, ${o.w}, ${cColor(o.color)});`); break;
       case "text": {
         let t=c("text");
-        const src = o.kind==="value" ? valueNames.get(o.id) : null;
         if(o.engine==="bitmap"){
           const BF=bitmapFont(o.bfont);
           const scale=Math.max(1,Math.min(8,typeof o.scale==="number"?o.scale:1)), gap=Math.max(0,Math.min(4,typeof o.gap==="number"?o.gap:1));
-          if(src){
-            t+=`\t${BF.cArr}_draw_string(${dv}, ${o.x}, ${o.y}, ${src}, ${cColor(o.color)}, ${scale}, ${gap});\n`;
-          } else {
-            String(o.text).split("\n").forEach((ln,i)=>{
-              t+=`\t${BF.cArr}_draw_string(${dv}, ${o.x}, ${o.y+i*o.lineH}, "${escC(ln)}", ${cColor(o.color)}, ${scale}, ${gap});\n`;
-            });
-          }
+          const step=textLineStep(o);
+          String(o.text).split("\n").forEach((ln,i)=>{
+            t+=`\t${BF.cArr}_draw_string(${dv}, ${o.x}, ${o.y+i*step}, "${escC(ln)}", ${cColor(o.color)}, ${scale}, ${gap});\n`;
+          });
           L.push(t.trimEnd()); break;
         }
         const f=cIdent((o.font||"fx16G").trim(),"fx16G");
         const by=o.y+(typeof o.base==="number"?o.base:16);
+        const step=textLineStep(o);
         if(o.direction!==curDir){ t+=`\tlcdSetFontDirection(${dv}, ${DIRS[o.direction]});\n`; curDir=o.direction; }
         if(o.fill) t+=`\tlcdSetFontFill(${dv}, ${cColor(o.fillColor)});\n`;
         if(o.underline) t+=`\tlcdSetFontUnderLine(${dv}, ${cColor(o.underlineColor)});\n`;
-        if(src){
-          t+=`\tlcdDrawString(${dv}, ${f}, ${o.x}, ${by}, (uint8_t*)${src}, ${cColor(o.color)});\n`;
-        } else {
-          String(o.text).split("\n").forEach((ln,i)=>{
-            t+=`\tlcdDrawString(${dv}, ${f}, ${o.x}, ${by+i*o.lineH}, (uint8_t*)"${escC(ln)}", ${cColor(o.color)});\n`;
-          });
-        }
+        String(o.text).split("\n").forEach((ln,i)=>{
+          t+=`\tlcdDrawString(${dv}, ${f}, ${o.x}, ${by+i*step}, (uint8_t*)"${escC(ln)}", ${cColor(o.color)});\n`;
+        });
         if(o.underline) t+=`\tlcdUnsetFontUnderLine(${dv});\n`;
         if(o.fill) t+=`\tlcdUnsetFontFill(${dv});\n`;
         L.push(t.trimEnd()); break; }
@@ -1342,6 +1393,14 @@ function genDraw(){
   }
   return L.join("\n");
 }
+// Normalise one user-supplied include line.
+function normalizeInclude(line){
+  const t=String(line||"").trim();
+  if(!t) return "";
+  if(/^#\s*include\b/i.test(t)) return t.replace(/\s+/g," ");
+  if(t.includes("<")||t.includes('"')) return t.startsWith("#")?t:`#include ${t}`;
+  return `#include <${t}>`;
+}
 function genFull(){
   const fn=cIdent($("funcName").value,"draw_ui");
   const {w,h,ox,oy}=state.display;
@@ -1353,17 +1412,11 @@ function genFull(){
   const ff=$("fontFile").value||"/fonts/ILGH16XB.FNT";
   const decl = fonts.length? fonts.map(f=>`FontxFile ${f}[2];`).join("\n")+"\n" : "";
   const valueTexts=state.objects.filter(o=>o.type==="text"&&o.visible&&o.kind==="value");
-  const usedVars=new Set(), valueDecls=[];
-  valueTexts.forEach(o=>{
-    const v=uniqueName(cIdent((o.varName||slugify(o.name||o.text||"value")).trim(),"value"), usedVars);
-    const size=typeof o.bufSize==="number"?o.bufSize:16;
-    const init=String(o.text).split("\n")[0].slice(0,Math.max(0,size-1));
-    valueDecls.push(`char ${v}[${size}] = "${escC(init)}";`);
-  });
-  const valueDeclStr = valueDecls.length? valueDecls.join("\n")+"\n" : "";
+  const extraIncludes=(state.extraIncludes||[]).map(normalizeInclude).filter(Boolean);
   const init = fonts.length? fonts.map(f=>`\tInitFontx(${f}, "${escC(ff)}", ""); // mount SPIFFS first`).join("\n")+"\n" : "";
   return `#include <stdio.h>
-${valueDecls.length?'#include <string.h>\n':''}
+${valueTexts.length?'#include <string.h>\n':''}
+${extraIncludes.length?extraIncludes.join("\n")+"\n":''}
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "st7789.h"
@@ -1378,7 +1431,7 @@ ${bitmapFonts.length?bitmapFonts.map(f=>`#include "${f.header}"`).join("\n")+"\n
 #define GPIO_RESET ${P("pinRST")}
 #define GPIO_BL    ${P("pinBL")}
 
-${decl}${valueDeclStr}${genDraw()}
+${decl}${genDraw()}
 
 void app_main(void) {
 \tTFT_t dev;
@@ -1428,7 +1481,7 @@ function bindDisplay(){
 // ---------------- export / import ----------------
 function exportJSON(){
   const data={app:"st7789-ui-designer",version:1,display:{w:state.display.w,h:state.display.h,ox:state.display.ox,oy:state.display.oy,bg:state.display.bg},
-    settings:{func:($("funcName").value||"draw_ui"),dev:($("devVar").value||"dev")},objects:state.objects};
+    settings:{func:($("funcName").value||"draw_ui"),dev:($("devVar").value||"dev"),includes:state.extraIncludes||[]},objects:state.objects};
   download("st7789_layout.json",JSON.stringify(data,null,2),"application/json");
   toast("Layout JSON downloaded");
 }
@@ -1437,7 +1490,7 @@ function importJSON(text){
     const d=JSON.parse(text);
     if(!d||!Array.isArray(d.objects)) throw 0;
     if(d.display) Object.assign(state.display,{w:d.display.w|0||240,h:d.display.h|0||240,ox:d.display.ox|0,oy:d.display.oy|0,bg:d.display.bg||"#000000"});
-    if(d.settings){ if(d.settings.func)$("funcName").value=d.settings.func; if(d.settings.dev)$("devVar").value=d.settings.dev; }
+    if(d.settings){ if(d.settings.func)$("funcName").value=d.settings.func; if(d.settings.dev)$("devVar").value=d.settings.dev; if(Array.isArray(d.settings.includes)) state.extraIncludes=d.settings.includes.map(String); }
     state.objects=d.objects.filter(o=>o&&o.type&&o.id);
     state.objects.forEach(normalizeText);
     state.selectedId=null; syncDisplayInputs(); pushHistory(); updateAll();
@@ -1527,6 +1580,8 @@ function normalizeText(o){
     if(o.bufSize>128) o.bufSize=128;
     if(o.setterType!=="int" && o.setterType!=="float") o.setterType="string";
     if(typeof o.varName!=="string" || !o.varName.trim()) o.varName=slugify(o.name||o.text||"value");
+    if(typeof o.eraseW!=="number" || o.eraseW<1) o.eraseW=Math.max(1, Math.min(state.display.w, textContentWidth(o)));
+    if(typeof o.eraseColor!=="string" || !o.eraseColor) o.eraseColor=state.display.bg||"#000000";
   }
 }
 function loadDemo(kind){
@@ -1590,6 +1645,11 @@ $("tabDraw").onclick=()=>{ state.codeTab="draw"; $("tabDraw").classList.add("act
 $("tabFull").onclick=()=>{ state.codeTab="full"; $("tabFull").classList.add("active"); $("tabDraw").classList.remove("active"); renderCode(); };
 ["funcName","devVar","colorFmt","fontVar","optClear","optComments","pinMOSI","pinSCLK","pinCS","pinDC","pinRST","pinBL","fontFile"]
   .forEach(id=>$(id).addEventListener("input",renderCode));
+$("extraIncludes").addEventListener("input",e=>{
+  state.extraIncludes=(e.target.value||"").split("\n").map(x=>x.trim()).filter(Boolean);
+  renderCode();
+});
+$("extraIncludes").addEventListener("change",()=>pushHistory());
 $("zoomIn").onclick=()=>{ state.zoomMode="man"; state.zoom=Math.min(12,Math.round(state.zoom)+1); $("zoomFit").classList.remove("active"); render(); };
 $("zoomOut").onclick=()=>{ state.zoomMode="man"; state.zoom=Math.max(0.5,Math.round(state.zoom)-1); $("zoomFit").classList.remove("active"); render(); };
 $("zoomFit").onclick=()=>{ state.zoomMode="fit"; $("zoomFit").classList.add("active"); render(); };
@@ -1621,7 +1681,8 @@ document.addEventListener("keydown",e=>{
 });
 
 // ---------------- init ----------------
-bindDisplay(); initSwatches(); syncDisplayInputs();
+function syncCodegenInputs(){ $("extraIncludes").value=(state.extraIncludes||[]).join("\n"); }
+bindDisplay(); initSwatches(); syncDisplayInputs(); syncCodegenInputs();
 demoDashboard(); state.objects.forEach(normalizeText); syncDisplayInputs(); pushHistory(); updateAll();
 setTimeout(()=>{ if(state.zoomMode==="fit") render(); },60);
 if(document.fonts&&document.fonts.ready) document.fonts.ready.then(()=>render());
