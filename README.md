@@ -47,6 +47,51 @@ and can be zoomed manually from 0.5× to 12×.
 - Preview text uses a monospace approximation; the device renders the actual
   FontX glyphs.
 
+## Text widgets: label and value
+
+Text widgets have two content modes, chosen in the properties panel:
+
+- **Label** (default) keeps the literal string. Multiline text is emitted as one
+  `lcdDrawString` per line, advancing `y` by the line height.
+- **Value** binds the widget to a variable that holds a number or a string. The
+  widget draws the buffer instead of a string literal, and a setter function is
+  emitted so you can update it at runtime.
+
+In value mode the properties panel adds **Buffer size**, **Variable name** and
+**Setter value type**:
+
+- The variable name is generated from the widget name (lower-case, underscores,
+  de-duplicated so two widgets never share a name) and can be edited. Names are
+  sanitised to C identifiers.
+- **Buffer size** ranges from 4 to 128 (default 16). It sets the declared array
+  length; strings are truncated to `size - 1` characters and always
+  NUL-terminated.
+- **Setter value type** selects the setter parameter: `string` (`const char *`),
+  `int` or `float`. Integer and float setters format with `snprintf` (`%d`,
+  `%.1f`); string setters copy with `strncpy` and then force
+  `buffer[size - 1] = '\0'`.
+
+The generated code for a value widget looks like this (FontX example):
+
+```c
+char temp[16] = "24.6";              // variable name edited to "temp"; declared in the full example
+...
+lcdDrawString(dev, fx16G, 20, 36, (uint8_t*)temp, WHITE);
+...
+// ---- value text setters ----
+void ui_set_temp(TFT_t *dev, FontxFile *fx16G, const char *value) {
+    strncpy(temp, value, sizeof(temp) - 1);
+    temp[sizeof(temp) - 1] = '\0';
+    lcdDrawString(dev, fx16G, 20, 36, (uint8_t*)temp, WHITE);
+}
+```
+
+Buffer declarations appear in the **Full example** tab; the setters are appended
+after `draw_ui()` in the **Draw** tab. Setters are emitted only for visible value
+widgets, so a hidden widget's variable is not redrawn. In bitmap mode the setter
+calls `<font>_draw_string()` instead of `lcdDrawString()` and takes no
+`FontxFile *` parameter.
+
 ## Bitmap font mode
 
 Text widgets can use a plain 5×7-style bitmap table instead of FontX. Select

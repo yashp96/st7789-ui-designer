@@ -392,6 +392,7 @@ dialog::backdrop{background:rgba(0,0,0,.65);backdrop-filter:blur(3px)}
       <li>Edit the selected widget in <b>Properties</b>. Colors show their <b>RGB565</b> value live — that is exactly what the ST7789 receives.</li>
       <li>Copy the <b>Draw function</b> into your project and call it after <code>lcdInit()</code>. The <b>Full example</b> tab shows init + font loading too.</li>
       <li>Text uses <b>FontX</b> fonts from SPIFFS (e.g. <code>/fonts/ILGH16XB.FNT</code> in the repo's SPIFFS layout). Flash the <code>fonts/</code> folder and load with <code>InitFontx()</code>. Preview font sizes are approximate — the device renders the real FontX glyphs. The generated <code>lcdDrawString()</code> call anchors each glyph cell's bottom at <code>Y + baseline offset</code>, while the preview shows the top at <code>Y</code>; set the offset to your font's cell height (16 px for ILGH16XB, 24 px for ILGH24XB, 32 px for ILGH32XB).</li>
+      <li><b>Label vs value:</b> a text widget's <b>Content</b> selector switches between <b>Label</b> (a fixed string) and <b>Value</b> (a variable holding a number or a string). Value mode declares a buffer, adds <b>Buffer size</b>, <b>Variable name</b> and <b>Setter value type</b> (string / int / float), and emits <code>ui_set_&lt;name&gt;()</code>, which copies the new value into the buffer and redraws only that widget — call it whenever the reading changes.</li>
       <li><b>Bitmap text:</b> choose <b>Rendering → Bitmap</b> on a text widget and pick a font — <b>5×7</b> (the attached <code>font5x7.h</code>), <b>10×14</b> or <b>15×21</b> (pre-enlarged versions of the same design). The generated code calls <code>&lt;font&gt;_draw_string()</code>, which reads that font's table; <b>View / download header</b> in Properties saves the matching <code>.h</code> (95 glyphs, ASCII 0x20–0x7F). Lit pixels are drawn as <code>scale × scale</code> blocks and <code>Y</code> is the top of the glyph.</li>
       <li><b>Your font5x7.h:</b> the supplied header has a trailing backslash after the <code>]</code> row comment, which comments out the next row and shifts every glyph after <code>]</code> by one. The package includes a corrected copy; if you keep your own file, delete that backslash.</li>
 <li>Save your design any time with <b>⬇ JSON</b> and reload it with <b>⬆ JSON</b>.</li>
@@ -643,6 +644,15 @@ function cIdent(name,fallback){
   if(!/^[A-Za-z_]/.test(s)) s="_"+s;
   return s;
 }
+function slugify(s){
+  return String(s==null?"":s).toLowerCase().replace(/[^a-z0-9]+/g,"_").replace(/^_+|_+$/g,"");
+}
+function uniqueName(base,used){
+  let n=base||"value", i=2;
+  while(used.has(n)) n=base+"_"+(i++);
+  used.add(n);
+  return n;
+}
 
 // ---------------- object factory ----------------
 let counters = {};
@@ -657,7 +667,7 @@ function makeObject(type){
   const cx = Math.round(state.display.w/2), cy = Math.round(state.display.h/2);
   const base = {id:uid(), name:nextName(type), type, visible:true, locked:false};
   switch(type){
-    case "text": return {...base,x:20,y:20,text:"Hello ST7789",color:"#FFFFFF",px:16,font:defaultFontVar(),direction:0,fill:false,fillColor:"#000000",underline:false,underlineColor:"#FFFFFF",lineH:20,base:16,engine:"fontx",scale:1,gap:1,bfont:"5x7"};
+    case "text": return {...base,x:20,y:20,text:"Hello ST7789",color:"#FFFFFF",px:16,font:defaultFontVar(),direction:0,fill:false,fillColor:"#000000",underline:false,underlineColor:"#FFFFFF",lineH:20,base:16,engine:"fontx",scale:1,gap:1,bfont:"5x7",kind:"label"};
     case "pixel": return {...base,x:cx,y:cy,color:"#FF0000"};
     case "line": return {...base,x1:cx-40,y1:cy,x2:cx+40,y2:cy,color:"#38BDF8",width:1};
     case "divider": return {...base,x1:8,y1:cy,x2:state.display.w-8,y2:cy,color:"#334155",width:1};
@@ -1016,6 +1026,21 @@ function renderProps(){
   switch(s.type){
     case "text":
       h+=`<div class="field"><label>Text (multi-line OK)</label><textarea data-prop="text" spellcheck="false">${escapeHtml(s.text)}</textarea></div>`;
+      h+=`<div class="field"><label>Content</label><select data-prop="kind">
+          <option value="label" ${s.kind!=="value"?"selected":""}>Label (fixed text)</option>
+          <option value="value" ${s.kind==="value"?"selected":""}>Value (bound variable)</option>
+        </select></div>`;
+      if(s.kind==="value"){
+        const vn=cIdent((s.varName||"value").trim(),"value");
+        h+=numProp("Buffer size","bufSize",typeof s.bufSize==="number"?s.bufSize:16,4,128);
+        h+=`<div class="field"><label>Variable name</label><input type="text" data-prop="varName" value="${escapeHtml(s.varName||"")}" class="mono" spellcheck="false"></div>`;
+        h+=`<div class="field"><label>Setter value type</label><select data-prop="setterType">
+            <option value="string" ${(s.setterType||"string")==="string"?"selected":""}>String (const char *)</option>
+            <option value="int" ${s.setterType==="int"?"selected":""}>Integer (int)</option>
+            <option value="float" ${s.setterType==="float"?"selected":""}>Float (float)</option>
+          </select></div>`;
+        h+=`<p class="hint">Declares <code>char ${vn}[${typeof s.bufSize==="number"?s.bufSize:16}]</code> and emits <code>ui_set_${vn}(TFT_t *dev${s.engine==="bitmap"?"":", FontxFile *…"}, value)</code>; the setter copies the value into the buffer and redraws this widget.</p>`;
+      }
       h+=`<div class="field"><label>Rendering</label><select data-prop="engine">
           <option value="fontx" ${s.engine!=="bitmap"?"selected":""}>FontX (lcdDrawString)</option>
           <option value="bitmap" ${s.engine==="bitmap"?"selected":""}>Bitmap (5×7 / 10×14 / 15×21)</option>
@@ -1093,7 +1118,9 @@ $("props").addEventListener("input", e=>{
   let v = el.type==="checkbox" ? el.checked : el.value;
   if(el.type==="number"||el.type==="range") v=parseInt(v,10);
   if(p==="direction") v=parseInt(v,10);
-  if((p==="text"||p==="name"||p==="font"||p==="engine")) v=String(v);
+  if((p==="text"||p==="name"||p==="font"||p==="engine"||p==="kind")) v=String(v);
+  if(p==="varName") v=cIdent(v,"value");
+  if(p==="kind" && v==="value" && !s.varName) s.varName=slugify(s.name||s.text||"value");
   if(p==="engine" && v==="bitmap" && (!s.lineH || s.lineH>12)) s.lineH=8;
   s[p]=v;
   // keep color inputs in sync + live 565 label
@@ -1102,7 +1129,7 @@ $("props").addEventListener("input", e=>{
   }
   if(p==="value"){ const l=$("pvLab"); if(l) l.textContent=v; }
   render(); renderCode();
-  if(p==="fill"||p==="underline"||p==="engine"||p==="bfont") renderProps();
+  if(p==="fill"||p==="underline"||p==="engine"||p==="bfont"||p==="kind"||p==="setterType") renderProps();
   renderLayers();
 });
 $("props").addEventListener("change", e=>{ if(e.target.dataset.prop) pushHistory(); });
@@ -1180,6 +1207,43 @@ function openFontHeader(id){
   $("fontHeaderPre").textContent=bitmapHeaderSource(F);
   $("fontHeaderDialog").showModal();
 }
+function valueSetters(dv, valueNames){
+  const vals=state.objects.filter(o=>o.type==="text"&&o.visible&&o.kind==="value");
+  if(!vals.length) return [];
+  const L=[`// ---- value text setters ----`,
+    `// Buffers hold the current text; call these to update a value and redraw the widget.`];
+  vals.forEach(o=>{
+    const v=valueNames.get(o.id); if(!v) return;
+    const type=o.setterType==="int"?"int":o.setterType==="float"?"float":"const char *";
+    const params=[`TFT_t *${dv}`];
+    if(o.engine!=="bitmap") params.push(`FontxFile *${cIdent((o.font||"fx16G").trim(),"fx16G")}`);
+    params.push(type==="const char *"?"const char *value":`${type} value`);
+    L.push(`void ui_set_${v}(${params.join(", ")}) {`);
+    if(type==="const char *"){
+      L.push(`    strncpy(${v}, value, sizeof(${v}) - 1);`);
+      L.push(`    ${v}[sizeof(${v}) - 1] = '\\0';`);
+    } else {
+      L.push(`    snprintf(${v}, sizeof(${v}), "${type==="int"?"%d":"%.1f"}", value);`);
+    }
+    if(o.engine==="bitmap"){
+      const BF=bitmapFont(o.bfont);
+      const scale=Math.max(1,Math.min(8,typeof o.scale==="number"?o.scale:1)), gap=Math.max(0,Math.min(4,typeof o.gap==="number"?o.gap:1));
+      L.push(`    ${BF.cArr}_draw_string(${dv}, ${o.x}, ${o.y}, ${v}, ${cColor(o.color)}, ${scale}, ${gap});`);
+    } else {
+      const f=cIdent((o.font||"fx16G").trim(),"fx16G");
+      const by=o.y+(typeof o.base==="number"?o.base:16);
+      if(o.direction) L.push(`    lcdSetFontDirection(${dv}, ${DIRS[o.direction]});`);
+      if(o.fill) L.push(`    lcdSetFontFill(${dv}, ${cColor(o.fillColor)});`);
+      if(o.underline) L.push(`    lcdSetFontUnderLine(${dv}, ${cColor(o.underlineColor)});`);
+      L.push(`    lcdDrawString(${dv}, ${f}, ${o.x}, ${by}, (uint8_t*)${v}, ${cColor(o.color)});`);
+      if(o.underline) L.push(`    lcdUnsetFontUnderLine(${dv});`);
+      if(o.fill) L.push(`    lcdUnsetFontFill(${dv});`);
+      if(o.direction) L.push(`    lcdSetFontDirection(${dv}, DIRECTION0);`);
+    }
+    L.push(`}`);
+  });
+  return L;
+}
 function genDraw(){
   const fn=cIdent($("funcName").value,"draw_ui");
   const dv=cIdent($("devVar").value,"dev");
@@ -1189,6 +1253,9 @@ function genDraw(){
   const bitmapTexts=state.objects.filter(o=>o.type==="text"&&o.visible&&o.engine==="bitmap");
   const bitmapFonts=[...new Set(bitmapTexts.map(o=>bitmapFont(o.bfont).id))].map(bitmapFont);
   const fonts=[...new Set(fontTexts.map(o=>cIdent((o.font||"fx16G").trim(),"fx16G")))];
+  const valueTexts=state.objects.filter(o=>o.type==="text"&&o.visible&&o.kind==="value");
+  const valueNames=new Map(), usedNames=new Set();
+  valueTexts.forEach(o=>valueNames.set(o.id, uniqueName(cIdent((o.varName||slugify(o.name||o.text||"value")).trim(),"value"), usedNames)));
   const sig = fonts.length? [...new Set([dv,...fonts])] : [dv];
   let L=[];
   L.push(`// Generated by ST7789 UI Designer`);
@@ -1217,12 +1284,17 @@ function genDraw(){
       case "arrow": L.push(c("arrow")+`\t${o.filled?"lcdDrawFillArrow":"lcdDrawArrow"}(${dv}, ${o.x0}, ${o.y0}, ${o.x1}, ${o.y1}, ${o.w}, ${cColor(o.color)});`); break;
       case "text": {
         let t=c("text");
+        const src = o.kind==="value" ? valueNames.get(o.id) : null;
         if(o.engine==="bitmap"){
           const BF=bitmapFont(o.bfont);
           const scale=Math.max(1,Math.min(8,typeof o.scale==="number"?o.scale:1)), gap=Math.max(0,Math.min(4,typeof o.gap==="number"?o.gap:1));
-          String(o.text).split("\n").forEach((ln,i)=>{
-            t+=`\t${BF.cArr}_draw_string(${dv}, ${o.x}, ${o.y+i*o.lineH}, "${escC(ln)}", ${cColor(o.color)}, ${scale}, ${gap});\n`;
-          });
+          if(src){
+            t+=`\t${BF.cArr}_draw_string(${dv}, ${o.x}, ${o.y}, ${src}, ${cColor(o.color)}, ${scale}, ${gap});\n`;
+          } else {
+            String(o.text).split("\n").forEach((ln,i)=>{
+              t+=`\t${BF.cArr}_draw_string(${dv}, ${o.x}, ${o.y+i*o.lineH}, "${escC(ln)}", ${cColor(o.color)}, ${scale}, ${gap});\n`;
+            });
+          }
           L.push(t.trimEnd()); break;
         }
         const f=cIdent((o.font||"fx16G").trim(),"fx16G");
@@ -1230,9 +1302,13 @@ function genDraw(){
         if(o.direction!==curDir){ t+=`\tlcdSetFontDirection(${dv}, ${DIRS[o.direction]});\n`; curDir=o.direction; }
         if(o.fill) t+=`\tlcdSetFontFill(${dv}, ${cColor(o.fillColor)});\n`;
         if(o.underline) t+=`\tlcdSetFontUnderLine(${dv}, ${cColor(o.underlineColor)});\n`;
-        String(o.text).split("\n").forEach((ln,i)=>{
-          t+=`\tlcdDrawString(${dv}, ${f}, ${o.x}, ${by+i*o.lineH}, (uint8_t*)"${escC(ln)}", ${cColor(o.color)});\n`;
-        });
+        if(src){
+          t+=`\tlcdDrawString(${dv}, ${f}, ${o.x}, ${by}, (uint8_t*)${src}, ${cColor(o.color)});\n`;
+        } else {
+          String(o.text).split("\n").forEach((ln,i)=>{
+            t+=`\tlcdDrawString(${dv}, ${f}, ${o.x}, ${by+i*o.lineH}, (uint8_t*)"${escC(ln)}", ${cColor(o.color)});\n`;
+          });
+        }
         if(o.underline) t+=`\tlcdUnsetFontUnderLine(${dv});\n`;
         if(o.fill) t+=`\tlcdUnsetFontFill(${dv});\n`;
         L.push(t.trimEnd()); break; }
@@ -1260,6 +1336,10 @@ function genDraw(){
   }
   if(curDir!==null&&curDir!==0) L.push(`\tlcdSetFontDirection(${dv}, DIRECTION0); // restore`);
   L.push(`}`);
+  if(valueTexts.length){
+    L.push(``);
+    L.push(...valueSetters(dv, valueNames));
+  }
   return L.join("\n");
 }
 function genFull(){
@@ -1272,8 +1352,18 @@ function genFull(){
   const fonts=[...new Set(fontTexts.map(o=>cIdent((o.font||"fx16G").trim(),"fx16G")))];
   const ff=$("fontFile").value||"/fonts/ILGH16XB.FNT";
   const decl = fonts.length? fonts.map(f=>`FontxFile ${f}[2];`).join("\n")+"\n" : "";
+  const valueTexts=state.objects.filter(o=>o.type==="text"&&o.visible&&o.kind==="value");
+  const usedVars=new Set(), valueDecls=[];
+  valueTexts.forEach(o=>{
+    const v=uniqueName(cIdent((o.varName||slugify(o.name||o.text||"value")).trim(),"value"), usedVars);
+    const size=typeof o.bufSize==="number"?o.bufSize:16;
+    const init=String(o.text).split("\n")[0].slice(0,Math.max(0,size-1));
+    valueDecls.push(`char ${v}[${size}] = "${escC(init)}";`);
+  });
+  const valueDeclStr = valueDecls.length? valueDecls.join("\n")+"\n" : "";
   const init = fonts.length? fonts.map(f=>`\tInitFontx(${f}, "${escC(ff)}", ""); // mount SPIFFS first`).join("\n")+"\n" : "";
   return `#include <stdio.h>
+${valueDecls.length?'#include <string.h>\n':''}
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "st7789.h"
@@ -1288,7 +1378,7 @@ ${bitmapFonts.length?bitmapFonts.map(f=>`#include "${f.header}"`).join("\n")+"\n
 #define GPIO_RESET ${P("pinRST")}
 #define GPIO_BL    ${P("pinBL")}
 
-${decl}${genDraw()}
+${decl}${valueDeclStr}${genDraw()}
 
 void app_main(void) {
 \tTFT_t dev;
@@ -1431,6 +1521,13 @@ function normalizeText(o){
   if(typeof o.scale!=="number" || o.scale<1) o.scale=1;
   if(typeof o.gap!=="number" || o.gap<0) o.gap=1;
   if(o.engine==="bitmap" && !bitmapFont(o.bfont)) o.bfont="5x7";
+  if(o.kind!=="value" && o.kind!=="label") o.kind="label";
+  if(o.kind==="value"){
+    if(typeof o.bufSize!=="number" || o.bufSize<4) o.bufSize=16;
+    if(o.bufSize>128) o.bufSize=128;
+    if(o.setterType!=="int" && o.setterType!=="float") o.setterType="string";
+    if(typeof o.varName!=="string" || !o.varName.trim()) o.varName=slugify(o.name||o.text||"value");
+  }
 }
 function loadDemo(kind){
   counters={};
