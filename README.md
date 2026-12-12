@@ -77,14 +77,27 @@ Generated code for a value widget (FontX example):
 ```c
 // draw_ui(): the widget's initial text, as typed in the designer
 lcdDrawString(dev, fx16G, 20, 36, (uint8_t*)"24.6", WHITE);
+// ... other widgets ...
+lcdDrawFinish(dev); // one flush for the whole screen (no-op without framebuffer support)
 
 // ---- value text setters ----
 void ui_set_temp(TFT_t *dev, FontxFile *fx16G, float value) {
     char buf[16];
+    static char last[16];
+    static uint8_t initialized;
+
     snprintf(buf, sizeof(buf), "%.1f", value);
+    // dirty rect: x=20..169, y=20..35 (150x16 px) — maximum footprint
+    if (initialized && strcmp(buf, last) == 0) return;
+
     // erase the previous value's footprint
-    lcdDrawFillRect(dev, 20, 20, 43, 35, rgb565(11, 16, 32));
+    lcdDrawFillRect(dev, 20, 20, 169, 35, rgb565(11, 16, 32));
     lcdDrawString(dev, fx16G, 20, 36, (uint8_t*)buf, WHITE);
+    if (lcdIsFrameBuffer(dev)) {
+        lcdDrawFinish(dev); // flush the framebuffer after a dynamic update
+    }
+    snprintf(last, sizeof(last), "%s", buf);
+    initialized = 1;
 }
 ```
 
@@ -101,18 +114,56 @@ is declared, there is no size mismatch between your variable and the widget and
 no state to keep in sync. In bitmap mode the setter calls `<font>_draw_string()`
 instead of `lcdDrawString()` and takes no `FontxFile *` parameter.
 
-**Erasing the old value.** The setter paints a filled rectangle over the
-previous value's footprint before drawing the new one, so a shorter reading
-cannot leave trailing digits on the panel. The strip is one line high — the
-glyph height (`font height × scale`) in bitmap mode, or the baseline offset in
-FontX mode — and its width is the **Erase width** property (default: the width
-of the widget's initial text, in pixels). Because the erase is at least as wide
-as anything previously drawn, a value that grows later is still fully covered
-by its own draw. The rectangle is filled with **Erase colour**, which defaults
-to the screen background; set it to the colour of the panel behind the widget
-if the text sits on a filled area. Rotated text (`Font direction` other than
-horizontal) skips the erase, because `lcdDrawFillRect` cannot follow a rotated
-baseline — for rotated widgets, keep the displayed value width stable instead.
+**Dirty regions and erasing.** Every setter carries a maximum footprint
+rectangle computed from the buffer capacity and the font metrics —
+`(buffer size − 1) × (glyph width + gap) × scale` in bitmap mode, or
+`(buffer size − 1) × 0.6 × font size` in FontX — so a shorter value can never
+leave trailing digits. The rectangle is documented above each setter, e.g.
+`// dirty rect: x=20..169, y=20..35 (150x16 px) — maximum footprint`. Before
+drawing, the setter fills that rectangle with **Erase colour** (defaults to the
+screen background; set it to the colour of the panel behind the widget when
+text sits on a filled area). The strip is one line high: glyph height × scale
+in bitmap mode, baseline offset in FontX. Rotated text (`Font direction` other
+than horizontal) skips the erase, because `lcdDrawFillRect` cannot follow a
+rotated baseline — for rotated widgets, keep the displayed value width stable
+instead.
+
+**No work when nothing changed.** Each setter keeps a `static` copy of the last
+formatted string plus an `initialized` flag and returns before touching the
+display when the new value is identical. Formatting is bounded (`snprintf` /
+`strncpy` against the buffer size), so there is no heap use and no overflow.
+Buffers are at least 16 bytes (`Buffer size` is clamped to 16–128), which keeps
+the stack frame modest while leaving room for typical sensor strings.
+
+**Flushing.** `draw_ui()` ends with a single `lcdDrawFinish(dev)`; the Full
+example no longer calls it again, so there is exactly one full-screen flush.
+A setter deliberately does not flush the whole framebuffer. If the project
+exposes a partial-refresh helper — for example
+`lcd_ui_flush_rect(dev, x1, y1, x2, y2)` declared in `project.h` — enter its
+name in the **Partial refresh helper** field of the Codegen panel and it is
+called with the dirty rectangle after the draw. The call is emitted only when
+configured, so no application-specific helper is assumed; without it the
+setter draws and waits for the next full refresh. Separately, in framebuffer
+builds the setter ends with:
+
+```c
+if (lcdIsFrameBuffer(dev)) {
+    lcdDrawFinish(dev); // flush the framebuffer after a dynamic update
+}
+```
+
+so the change becomes visible immediately; in builds without a framebuffer
+`lcdIsFrameBuffer()` returns false and nothing is flushed. The dirty rectangle
+is clamped to the configured display size, so its maximum X/Y coordinates never
+exceed `width − 1` / `height − 1` (e.g. a widget at x=230 on a 240 px panel
+erases x=230..239 only).
+
+**Erase width.** The strip's width is the **Erase width** property, defaulting
+to the conservative maximum above; widening it covers longer values, narrowing
+it saves erase area but risks leaving a tail if the new value is longer than the
+old one. Erase height is always one line, so it never wipes neighbouring rows.
+The erase colour should match the panel behind the text; on a plain background
+the screen background is correct by default.
 
 Two practical notes: `draw_ui()` still draws the initial literal, so call the
 setter once after `draw_ui()` if you want the real variable's value on screen at

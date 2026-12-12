@@ -347,6 +347,8 @@ dialog::backdrop{background:rgba(0,0,0,.65);backdrop-filter:blur(3px)}
           </div>
           <div class="field"><label>Font var (default)</label><input type="text" id="fontVar" value="fx16G" class="mono" spellcheck="false"></div>
         </div>
+        <div class="field"><label>Partial refresh helper (optional)</label><input type="text" id="flushRect" class="mono" placeholder="lcd_ui_flush_rect" spellcheck="false"></div>
+        <p class="hint">Optional app helper called after a dynamic value redraw with <code>(dev, x1, y1, x2, y2)</code> to refresh only that dirty rect. Leave empty when the library has no partial-transfer API; the setter still flushes the framebuffer in framebuffer builds via <code>lcdIsFrameBuffer()</code> + <code>lcdDrawFinish()</code>.</p>
         <label class="check"><input type="checkbox" id="optClear" checked> Start with <span class="mono" style="font-size:12px">lcdFillScreen()</span></label>
         <label class="check"><input type="checkbox" id="optComments" checked> Emit comments per widget</label>
         <div class="divider"></div>
@@ -394,9 +396,9 @@ dialog::backdrop{background:rgba(0,0,0,.65);backdrop-filter:blur(3px)}
       <li>Choose your <b>display preset</b> (size + offsets must match your panel). Offsets go into <code>lcdInit(dev, w, h, offsetX, offsetY)</code>.</li>
       <li>Add widgets from the left panel, drag them into place on the simulated screen. Use <b>Layers</b> to reorder (top of the list = drawn last = on top), hide or lock items.</li>
       <li>Edit the selected widget in <b>Properties</b>. Colors show their <b>RGB565</b> value live — that is exactly what the ST7789 receives.</li>
-      <li>Copy the <b>Draw function</b> into your project and call it after <code>lcdInit()</code>. The <b>Full example</b> tab shows init + font loading too.</li>
+      <li>Copy the <b>Draw function</b> into your project and call it after <code>lcdInit()</code>; it ends with a single <code>lcdDrawFinish()</code> flush (a no-op when framebuffer support is disabled). The <b>Full example</b> tab shows init + font loading and does not flush a second time.</li>
       <li>New text widgets default to the bitmap renderer (<b>5×7</b>); switch <b>Rendering → FontX</b> for SPIFFS fonts. When using FontX, text uses <b>FontX</b> fonts from SPIFFS (e.g. <code>/fonts/ILGH16XB.FNT</code> in the repo's SPIFFS layout). Flash the <code>fonts/</code> folder and load with <code>InitFontx()</code>. Preview font sizes are approximate — the device renders the real FontX glyphs. The generated <code>lcdDrawString()</code> call anchors each glyph cell's bottom at <code>Y + baseline offset</code>, while the preview shows the top at <code>Y</code>; set the offset to your font's cell height (16 px for ILGH16XB, 24 px for ILGH24XB, 32 px for ILGH32XB).</li>
-      <li><b>Label vs value:</b> a text widget's <b>Content</b> selector switches between <b>Label</b> (a fixed string) and <b>Value</b> (a widget driven by a variable you own). Value mode adds <b>Buffer size</b>, <b>Setter name</b> and <b>Setter value type</b> (string / int / float) and emits <code>ui_set_&lt;name&gt;()</code>, which formats the value into a local buffer, erases the previous value's footprint (a strip of <b>Erase width</b> × one line in <b>Erase colour</b>), and redraws only that widget. The name only labels the setter — it does not declare a global; call <code>ui_set_&lt;name&gt;(&lt;dev&gt;, &lt;font&gt;, your_variable)</code> whenever the value changes.</li>
+      <li><b>Label vs value:</b> a text widget's <b>Content</b> selector switches between <b>Label</b> (a fixed string) and <b>Value</b> (a widget driven by a variable you own). Value mode adds <b>Buffer size</b>, <b>Setter name</b> and <b>Setter value type</b> (string / int / float) and emits <code>ui_set_&lt;name&gt;()</code>, which formats the value into a local buffer, erases the previous value's footprint (a strip of <b>Erase width</b> × one line in <b>Erase colour</b>), and redraws only that widget. It returns immediately when the value is unchanged, optionally calls a partial-refresh helper configured in <b>Codegen</b>, and in framebuffer builds ends with <code>lcdIsFrameBuffer()</code> + <code>lcdDrawFinish()</code> so the change appears at once. The name only labels the setter — it does not declare a global; call <code>ui_set_&lt;name&gt;(&lt;dev&gt;, &lt;font&gt;, your_variable)</code> whenever the value changes.</li>
       <li><b>Bitmap text:</b> choose <b>Rendering → Bitmap</b> on a text widget and pick a font — <b>5×7</b> (the attached <code>font5x7.h</code>), <b>10×14</b> or <b>15×21</b> (pre-enlarged versions of the same design). The generated code calls <code>&lt;font&gt;_draw_string()</code>, which reads that font's table; <b>View / download header</b> in Properties saves the matching <code>.h</code> (95 glyphs, ASCII 0x20–0x7F). Lit pixels are drawn as <code>scale × scale</code> blocks and <code>Y</code> is the top of the glyph.</li>
       <li><b>Your font5x7.h:</b> the supplied header has a trailing backslash after the <code>]</code> row comment, which comments out the next row and shifts every glyph after <code>]</code> by one. The package includes a corrected copy; if you keep your own file, delete that backslash.</li>
 <li>Save your design any time with <b>⬇ JSON</b> and reload it with <b>⬆ JSON</b>.</li>
@@ -602,6 +604,21 @@ function textContentWidth(o){
   }
   const px=typeof o.px==="number"?o.px:16;
   return Math.max(1, Math.max(...lines.map(l=>Math.ceil(String(l||" ").length*px*0.6))));
+}
+
+// Conservative width of a value buffer: (buffer size - 1) characters at the
+// widget's current font metrics. Used as the default erase strip width.
+function maxTextWidth(o){
+  const size=typeof o.bufSize==="number"?o.bufSize:16;
+  const chars=Math.max(1,size-1);
+  if(o.engine==="bitmap"){
+    const F=bitmapFont(o.bfont);
+    const scale=Math.max(1,Math.min(8,typeof o.scale==="number"?o.scale:1));
+    const gap=Math.max(0,typeof o.gap==="number"?o.gap:1);
+    return chars*(F.w+gap)*scale;
+  }
+  const px=typeof o.px==="number"?o.px:16;
+  return chars*Math.ceil(px*0.6);
 }
 
 // ---------------- state ----------------
@@ -1061,7 +1078,7 @@ function renderProps(){
         </select></div>`;
       if(s.kind==="value"){
         const vn=cIdent((s.varName||"value").trim(),"value");
-        h+=numProp("Buffer size","bufSize",typeof s.bufSize==="number"?s.bufSize:16,4,128);
+        h+=numProp("Buffer size","bufSize",typeof s.bufSize==="number"?s.bufSize:16,16,128);
         h+=`<div class="field"><label>Setter name</label><input type="text" data-prop="varName" value="${escapeHtml(s.varName||"")}" class="mono" spellcheck="false"></div>`;
         h+=`<div class="field"><label>Setter value type</label><select data-prop="setterType">
             <option value="string" ${(s.setterType||"string")==="string"?"selected":""}>String (const char *)</option>
@@ -1153,7 +1170,8 @@ $("props").addEventListener("input", e=>{
   if(p==="varName") v=cIdent(v,"value");
   if(p==="kind" && v==="value"){
     if(!s.varName) s.varName=slugify(s.name||s.text||"value");
-    if(typeof s.eraseW!=="number" || s.eraseW<1) s.eraseW=Math.max(1, Math.min(state.display.w, textContentWidth(s)));
+    if(typeof s.bufSize!=="number" || s.bufSize<16) s.bufSize=16;
+    if(typeof s.eraseW!=="number" || s.eraseW<1) s.eraseW=Math.max(1, Math.min(state.display.w, maxTextWidth(s)));
     if(typeof s.eraseColor!=="string" || !s.eraseColor) s.eraseColor=state.display.bg||"#000000";
   }
   if(p==="engine" && v==="bitmap" && (!s.lineH || s.lineH>12)) s.lineH=8;
@@ -1184,25 +1202,33 @@ function box_syncColor(el,prop,val){
 // ---------------- CODEGEN ----------------
 function bitmapFontHelper(F){
   const fn=`${F.cArr}_draw_string`;
+  const W=F.cW, H=F.cH, A=`${F.cArr}[idx][col]`;
   return [
 `// ${F.w}x${F.h} bitmap font helper (${F.header}: ${F.w} columns x ${F.h} rows, bit 0 = top row)`,
+`// Draws contiguous horizontal runs of lit pixels as one rectangle each instead of one rectangle per pixel.`,
 `static void ${fn}(TFT_t *dev, uint16_t x, uint16_t y, const char *s, uint16_t color, uint8_t scale, uint8_t gap) {`,
 `\tuint16_t cx = x;`,
 `\tfor (const char *p = s; *p; p++) {`,
 `\t\tuint8_t ch = (uint8_t)*p;`,
 `\t\tif (ch < ${F.cStart} || ch >= ${F.cStart} + ${F.cCount}) ch = ' ';`,
 `\t\tuint8_t idx = ch - ${F.cStart};`,
-`\t\tfor (uint8_t col = 0; col < ${F.cW}; col++) {`,
-`\t\t\tconst ${F.cType} bits = ${F.cArr}[idx][col];`,
-`\t\t\tfor (uint8_t row = 0; row < ${F.cH}; row++) {`,
-`\t\t\t\tif (bits & (1U << row)) {`,
-`\t\t\t\t\tuint16_t px = cx + (uint16_t)col * scale;`,
-`\t\t\t\t\tuint16_t py = y + (uint16_t)row * scale;`,
-`\t\t\t\t\tlcdDrawFillRect(dev, px, py, (uint16_t)(px + scale - 1), (uint16_t)(py + scale - 1), color);`,
+`\t\tfor (uint8_t row = 0; row < ${H}; row++) {`,
+`\t\t\tuint8_t run = 0;`,
+`\t\t\tfor (uint8_t col = 0; col < ${W}; col++) {`,
+`\t\t\t\tif ((${A} >> row) & 1U) {`,
+`\t\t\t\t\trun++;`,
+`\t\t\t\t} else if (run) {`,
+`\t\t\t\t\tuint16_t px = cx + (uint16_t)(col - run) * scale;`,
+`\t\t\t\t\tlcdDrawFillRect(dev, px, (uint16_t)(y + row * scale), (uint16_t)(px + (uint16_t)run * scale - 1), (uint16_t)(y + row * scale + scale - 1), color);`,
+`\t\t\t\t\trun = 0;`,
 `\t\t\t\t}`,
 `\t\t\t}`,
+`\t\t\tif (run) {`,
+`\t\t\t\tuint16_t px = cx + (uint16_t)(${W} - run) * scale;`,
+`\t\t\t\tlcdDrawFillRect(dev, px, (uint16_t)(y + row * scale), (uint16_t)(px + (uint16_t)run * scale - 1), (uint16_t)(y + row * scale + scale - 1), color);`,
+`\t\t\t}`,
 `\t\t}`,
-`\t\tcx += (uint16_t)(${F.cW} + gap) * scale;`,
+`\t\tcx += (uint16_t)(${W} + gap) * scale;`,
 `\t}`,
 `}`,
   ].join("\n");
@@ -1251,37 +1277,55 @@ function openFontHeader(id){
 function valueSetters(dv, valueNames){
   const vals=state.objects.filter(o=>o.type==="text"&&o.visible&&o.kind==="value");
   if(!vals.length) return [];
+  const flushFn=($("flushRect")?$("flushRect").value:"").trim();
   const L=[`// ---- value text setters ----`,
-    `// Each setter erases the previous value's footprint, then formats the new one into a local buffer and redraws.`];
+    `// Each setter erases the previous value's maximum footprint, redraws only this widget,`,
+    `// and returns immediately when the formatted text has not changed.`];
   vals.forEach(o=>{
     const v=valueNames.get(o.id); if(!v) return;
     const type=o.setterType==="int"?"int":o.setterType==="float"?"float":"const char *";
-    const size=typeof o.bufSize==="number"?o.bufSize:16;
+    const size=Math.max(16, typeof o.bufSize==="number"?o.bufSize:16);
     const params=[`TFT_t *${dv}`];
     if(o.engine!=="bitmap") params.push(`FontxFile *${cIdent((o.font||"fx16G").trim(),"fx16G")}`);
     params.push(type==="const char *"?"const char *value":`${type} value`);
+    const nlines=String(o.text==null?"":o.text).split("\n").length;
+    let ew, eh;
+    if(o.engine==="bitmap"){
+      const BF=bitmapFont(o.bfont);
+      const scale=Math.max(1,Math.min(8,typeof o.scale==="number"?o.scale:1));
+      const gap=Math.max(0,typeof o.gap==="number"?o.gap:1);
+      ew=Math.max(1, size-1)*(BF.w+gap)*scale;
+      eh=(nlines-1)*textLineStep(o)+BF.h*scale;
+    } else {
+      const px=typeof o.px==="number"?o.px:16;
+      const base=typeof o.base==="number"?o.base:16;
+      ew=Math.max(1, size-1)*Math.ceil(px*0.6);
+      eh=(nlines-1)*(typeof o.lineH==="number"?o.lineH:20)+base;
+    }
+    if(typeof o.eraseW==="number" && o.eraseW>0) ew=Math.max(1, Math.round(o.eraseW));
+    const DW=state.display.w||240, DH=state.display.h||240;
+    let ex=Math.max(0, Math.min(o.x, DW-1));
+    let ey=Math.max(0, Math.min(o.y, DH-1));
+    let ew2=Math.max(1, ew), eh2=Math.max(1, eh);
+    if(ex+ew2-1>DW-1) ew2=DW-ex;
+    if(ey+eh2-1>DH-1) eh2=DH-ey;
+    const ex2=ex+ew2-1, ey2=ey+eh2-1;
     L.push(`void ui_set_${v}(${params.join(", ")}) {`);
     L.push(`    char buf[${size}];`);
+    L.push(`    static char last[${size}];`);
+    L.push(`    static uint8_t initialized;`);
     if(type==="const char *"){
       L.push(`    strncpy(buf, value, sizeof(buf) - 1);`);
       L.push(`    buf[sizeof(buf) - 1] = '\\0';`);
     } else {
       L.push(`    snprintf(buf, sizeof(buf), "${type==="int"?"%d":"%.1f"}", value);`);
     }
-    const nlines=String(o.text==null?"":o.text).split("\n").length;
-    let eh;
-    if(o.engine==="bitmap"){
-      const BF=bitmapFont(o.bfont);
-      const scale=Math.max(1,Math.min(8,typeof o.scale==="number"?o.scale:1));
-      eh=(nlines-1)*textLineStep(o)+BF.h*scale;
-    } else {
-      const base=typeof o.base==="number"?o.base:16;
-      eh=(nlines-1)*(typeof o.lineH==="number"?o.lineH:20)+base;
-    }
+    L.push(`    // dirty rect: x=${ex}..${ex2}, y=${ey}..${ey2} (${ew2}x${eh2} px) — maximum footprint`);
+    L.push(`    if (initialized && strcmp(buf, last) == 0) return;`);
     if(!o.direction){
-      const ew=typeof o.eraseW==="number"&&o.eraseW>0?Math.round(o.eraseW):1;
+      const ec=o.eraseColor||state.display.bg||"#000000";
       L.push(`    // erase the previous value's footprint`);
-      L.push(`    lcdDrawFillRect(${dv}, ${o.x}, ${o.y}, ${o.x+ew-1}, ${o.y+eh-1}, ${cColor(o.eraseColor)});`);
+      L.push(`    lcdDrawFillRect(${dv}, ${ex}, ${ey}, ${ex2}, ${ey2}, ${cColor(ec)});`);
     }
     if(o.engine==="bitmap"){
       const BF=bitmapFont(o.bfont);
@@ -1298,6 +1342,12 @@ function valueSetters(dv, valueNames){
       if(o.fill) L.push(`    lcdUnsetFontFill(${dv});`);
       if(o.direction) L.push(`    lcdSetFontDirection(${dv}, DIRECTION0);`);
     }
+    if(flushFn) L.push(`    ${flushFn}(${dv}, ${ex}, ${ey}, ${ex2}, ${ey2}); // partial refresh of the dirty rect`);
+    L.push(`    if (lcdIsFrameBuffer(dev)) {`);
+    L.push(`        lcdDrawFinish(dev); // flush the framebuffer after a dynamic update`);
+    L.push(`    }`);
+    L.push(`    snprintf(last, sizeof(last), "%s", buf);`);
+    L.push(`    initialized = 1;`);
     L.push(`}`);
   });
   return L;
@@ -1386,6 +1436,8 @@ function genDraw(){
     }
   }
   if(curDir!==null&&curDir!==0) L.push(`\tlcdSetFontDirection(${dv}, DIRECTION0); // restore`);
+  L.push(``);
+  L.push(`\tlcdDrawFinish(${dv}); // flush the framebuffer once (no-op when framebuffer support is disabled)`);
   L.push(`}`);
   if(valueTexts.length){
     L.push(``);
@@ -1439,7 +1491,7 @@ void app_main(void) {
 \tlcdInit(&dev, ${w}, ${h}, ${ox}, ${oy});
 ${init}\tlcdBacklightOn(&dev);
 \t${fn}(&dev${fonts.map(f=>`, ${f}`).join("")});
-\tlcdDrawFinish(&dev); // flush if frame buffer is enabled
+
 }`;
 }
 function renderCode(){
@@ -1481,7 +1533,7 @@ function bindDisplay(){
 // ---------------- export / import ----------------
 function exportJSON(){
   const data={app:"st7789-ui-designer",version:1,display:{w:state.display.w,h:state.display.h,ox:state.display.ox,oy:state.display.oy,bg:state.display.bg},
-    settings:{func:($("funcName").value||"draw_ui"),dev:($("devVar").value||"dev"),includes:state.extraIncludes||[]},objects:state.objects};
+    settings:{func:($("funcName").value||"draw_ui"),dev:($("devVar").value||"dev"),includes:state.extraIncludes||[],flush:($("flushRect").value||"")},objects:state.objects};
   download("st7789_layout.json",JSON.stringify(data,null,2),"application/json");
   toast("Layout JSON downloaded");
 }
@@ -1490,7 +1542,7 @@ function importJSON(text){
     const d=JSON.parse(text);
     if(!d||!Array.isArray(d.objects)) throw 0;
     if(d.display) Object.assign(state.display,{w:d.display.w|0||240,h:d.display.h|0||240,ox:d.display.ox|0,oy:d.display.oy|0,bg:d.display.bg||"#000000"});
-    if(d.settings){ if(d.settings.func)$("funcName").value=d.settings.func; if(d.settings.dev)$("devVar").value=d.settings.dev; if(Array.isArray(d.settings.includes)) state.extraIncludes=d.settings.includes.map(String); }
+    if(d.settings){ if(d.settings.func)$("funcName").value=d.settings.func; if(d.settings.dev)$("devVar").value=d.settings.dev; if(Array.isArray(d.settings.includes)) state.extraIncludes=d.settings.includes.map(String); if(d.settings.flush) $("flushRect").value=d.settings.flush; }
     state.objects=d.objects.filter(o=>o&&o.type&&o.id);
     state.objects.forEach(normalizeText);
     state.selectedId=null; syncDisplayInputs(); pushHistory(); updateAll();
@@ -1576,11 +1628,11 @@ function normalizeText(o){
   if(o.engine==="bitmap" && !bitmapFont(o.bfont)) o.bfont="5x7";
   if(o.kind!=="value" && o.kind!=="label") o.kind="label";
   if(o.kind==="value"){
-    if(typeof o.bufSize!=="number" || o.bufSize<4) o.bufSize=16;
+    if(typeof o.bufSize!=="number" || o.bufSize<16) o.bufSize=16;
     if(o.bufSize>128) o.bufSize=128;
     if(o.setterType!=="int" && o.setterType!=="float") o.setterType="string";
     if(typeof o.varName!=="string" || !o.varName.trim()) o.varName=slugify(o.name||o.text||"value");
-    if(typeof o.eraseW!=="number" || o.eraseW<1) o.eraseW=Math.max(1, Math.min(state.display.w, textContentWidth(o)));
+    if(typeof o.eraseW!=="number" || o.eraseW<1) o.eraseW=Math.max(1, Math.min(state.display.w, maxTextWidth(o)));
     if(typeof o.eraseColor!=="string" || !o.eraseColor) o.eraseColor=state.display.bg||"#000000";
   }
 }
