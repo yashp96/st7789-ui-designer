@@ -212,6 +212,73 @@ shows the default value, so a startup call is optional. If a **Partial refresh
 helper** is configured in Codegen, the setter also calls it with the bar’s
 bounding rectangle before flushing.
 
+## Circular gauges
+
+A circular gauge is an arc of configurable radius, drawn with a track and an
+overlaid value arc. The Properties panel exposes the center, radius, ring
+thickness, start and end angles, default value, min/max, setter name, and separate
+track/fill colours.
+Angles are degrees clockwise from 3 o'clock; the sweep is `end − start`, and a
+full circle is drawn when the two angles are equal. A negative sweep is wrapped
+by adding 360°.
+
+`draw_ui()` draws the full track arc and then the default value arc. Each visible
+gauge also gets a setter:
+
+```c
+void ui_set_gauge_1(TFT_t *dev, int value) {
+    if (value < 0) value = 0;
+    if (value > 100) value = 100;
+    ui_gauge_arc(dev, 120, 120, 40, -135.0f, 135.0f, rgb565(30, 41, 59), 240, 240, 6);
+    float frac = (float)((int32_t)value - 0) / (float)100;
+    if (frac > 0.0f)
+        ui_gauge_arc(dev, 120, 120, 40, -135.0f, -135.0f + 270.0f * frac,
+                     rgb565(34, 197, 94), 240, 240, 6);
+    if (lcdIsFrameBuffer(dev)) {
+        lcdDrawFinish(dev);
+    }
+}
+```
+
+The driver has no arc primitive, so the generated code includes a small
+`ui_gauge_arc()` helper that approximates the arc with `lcdDrawLine()` segments
+(60 per full turn) using `cosf()`/`sinf()` from `<math.h>`. The helper takes a
+final `thick` argument: a ring of thickness *t* is stroked as *t* concentric
+one-pixel rings, so the band grows inward from the configured radius. Thickness
+is a 1–16 px integer (clamped to the radius), which keeps the repaint cost of
+the setter bounded. Segment endpoints are clamped to the display bounds, so a
+gauge placed partly off-canvas cannot produce wrapped `uint16_t` line coordinates. The helper is emitted only when at
+least one gauge exists; ESP-IDF links the math library normally. The setter
+redraws track and fill, so the arc shrinks cleanly when the value drops, and
+optionally calls the configured partial-refresh helper with the gauge’s bounding
+box.
+
+On the canvas, click the drawn ring — not the empty centre — to select a gauge;
+the clickable band follows the configured thickness. The Layers list also selects
+it. Drag the rightmost handle to resize the radius (the thickness shrinks with
+it if it would otherwise exceed the radius), or drag the ring itself to move the
+gauge.
+
+## Fill-circle LEDs
+
+A filled circle is a simple static dot by default. Enable **Dynamic color**
+(LED mode) in the Properties panel and the designer additionally emits:
+
+```c
+void ui_set_wifi_dot(TFT_t *dev, uint16_t color) {
+    lcdDrawFillCircle(dev, 222, 17, 7, color);
+    if (lcdIsFrameBuffer(dev)) {
+        lcdDrawFinish(dev);
+    }
+}
+```
+
+The setter repaints the same circle with a new RGB565 colour; `0` turns the dot
+off (a black fill), while `rgb565(r,g,b)` or a macro such as `RED` selects a
+colour. Because the fill is opaque, repainting covers the previously drawn dot
+without a separate erase. A partial-refresh helper, if configured, receives the
+dot’s bounding box. Static dots emit no setter and keep their fixed colour.
+
 ## Bitmap font mode
 
 Text widgets render with a plain 5×7-style bitmap table by default (see the

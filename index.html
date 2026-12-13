@@ -260,6 +260,7 @@ dialog::backdrop{background:rgba(0,0,0,.65);backdrop-filter:blur(3px)}
           <button class="widget-btn" data-add="arrow"><svg viewBox="0 0 24 24"><path d="M4 12h13M13 6l6 6-6 6"/></svg>Arrow</button>
           <button class="widget-btn" data-add="pixel"><svg viewBox="0 0 24 24"><rect class="fill" x="10" y="10" width="4" height="4"/><path d="M4 4h3M17 4h3M4 17h3M17 17h3M4 4v3M20 4v3M4 17v3M20 17v3" opacity=".5"/></svg>Pixel</button>
           <button class="widget-btn" data-add="progress"><svg viewBox="0 0 24 24"><rect x="3" y="9" width="18" height="7" rx="1"/><rect class="fill" x="5" y="11" width="9" height="3"/></svg>Progress</button>
+          <button class="widget-btn" data-add="gauge"><svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 9 9" fill="none"/><path class="fill" d="M12 3a9 9 0 0 1 6.4 2.6" fill="none"/></svg>Gauge</button>
           <button class="widget-btn" data-add="divider"><svg viewBox="0 0 24 24"><path d="M3 12h18" stroke-dasharray="3 2"/></svg>H-Line</button>
         </div>
         <p class="hint">Click a widget, then drag it on the screen. Drag <b style="color:var(--text)">corner handles</b> to resize. <code>Del</code> removes, <code>←↑↓→</code> nudges.</p>
@@ -408,6 +409,8 @@ dialog::backdrop{background:rgba(0,0,0,.65);backdrop-filter:blur(3px)}
       <li>📦 Driver: <a href="https://github.com/nopnop2002/esp-idf-st7789" target="_blank" rel="noopener">nopnop2002/esp-idf-st7789</a></li>
       <li>🔤 Font direction calls (<code>lcdSetFontDirection</code>) are generated automatically per text widget.</li>
       <li>📊 Progress bars emit a value-driven setter <code>ui_set_&lt;name&gt;(TFT_t *dev, int value)</code>: the value is clamped to the bar's min..max range and the bar is redrawn. The default value in the Properties panel is what <code>draw_ui()</code> draws at boot.</li>
+      <li>📈 Circular gauges work the same way: <code>ui_set_&lt;name&gt;(TFT_t *dev, int value)</code> clamps the value to min..max and redraws the arc. The track and fill colours, radius, ring thickness (1–16 px), and start/end angles are configurable; angles are degrees clockwise from 3 o'clock.</li>
+      <li>🔆 A filled circle can switch to <b>Dynamic color</b> (LED mode), which emits <code>ui_set_&lt;name&gt;(TFT_t *dev, uint16_t color)</code>. Pass <code>rgb565(r,g,b)</code>, a macro such as <code>RED</code>, or <code>0</code> to turn the dot off; leave it off for a static dot.</li>
       <li>↕ <b>Baseline offset</b> on a text widget compensates for the library's bottom-anchored glyphs; change it when you switch FontX files.</li>
       <li>➤ Arrow heads follow the library geometry — the head's base sits at the start of the segment, so short arrows get wide heads.</li>
       <li>⚠️ <code>lcdDrawLine</code> on the device is always 1 px; the width slider only affects this preview.</li>
@@ -467,7 +470,7 @@ const NAMED = { // hex -> library #define
 };
 const DIRS = ["DIRECTION0","DIRECTION90","DIRECTION180","DIRECTION270"];
 const TYPE_LABEL = {text:"Text",pixel:"Pixel",line:"Line",rect:"Rect outline",fillrect:"Filled rect",
-  circle:"Circle",fillcircle:"Filled circle",roundrect:"Round rect",triangle:"Triangle",
+  circle:"Circle",fillcircle:"Filled circle",gauge:"Circular gauge",roundrect:"Round rect",triangle:"Triangle",
   arrow:"Arrow",progress:"Progress bar",divider:"H-Line"};
 
 // 5x7 bitmap font table (5 columns x 7 rows, bit 0 = top row)
@@ -658,7 +661,7 @@ function pushHistory(){
 function restore(s){
   const data = JSON.parse(s);
   state.display = data.d; state.objects = data.o; state.extraIncludes = data.x||[];
-  state.objects.forEach(o=>{normalizeText(o);normalizeProgress(o);});
+  state.objects.forEach(o=>{normalizeText(o);normalizeProgress(o);normalizeGauge(o);normalizeFillCircle(o);});
   if(!sel()) state.selectedId = null;
   syncDisplayInputs(); syncCodegenInputs(); updateAll();
 }
@@ -709,7 +712,7 @@ let counters = {};
 function nextName(type){
   counters[type]=(counters[type]||0)+1;
   const base = {text:"Label",fillrect:"Panel",rect:"Frame",line:"Line",circle:"Ring",
-    fillcircle:"Dot",roundrect:"Card",triangle:"Tri",arrow:"Arrow",pixel:"Px",progress:"Bar",divider:"Rule"}[type]||"Widget";
+    fillcircle:"Dot",gauge:"Gauge",roundrect:"Card",triangle:"Tri",arrow:"Arrow",pixel:"Px",progress:"Bar",divider:"Rule"}[type]||"Widget";
   return base+" "+counters[type];
 }
 function defaultFontVar(){ return ($("fontVar").value||"fx16G").trim()||"fx16G"; }
@@ -724,7 +727,8 @@ function makeObject(type){
     case "rect": return {...base,x1:cx-50,y1:cy-35,x2:cx+50,y2:cy+35,color:"#38BDF8"};
     case "fillrect": return {...base,x1:cx-50,y1:cy-35,x2:cx+50,y2:cy+35,color:"#1E3A8A"};
     case "circle": return {...base,x:cx,y:cy,r:30,color:"#FBBF24"};
-    case "fillcircle": return {...base,x:cx,y:cy,r:24,color:"#EF4444"};
+    case "fillcircle": return {...base,x:cx,y:cy,r:24,color:"#EF4444",dynamicColor:false,varName:""};
+    case "gauge": return {...base,x:cx,y:cy,r:40,thickness:6,startAngle:-135,endAngle:135,value:65,min:0,max:100,trackColor:"#1E293B",fillColor:"#22C55E",varName:""};
     case "roundrect": return {...base,x1:cx-55,y1:cy-30,x2:cx+55,y2:cy+30,r:10,color:"#34D399"};
     case "triangle": return {...base,xc:cx,yc:cy,w:80,h:70,angle:0,color:"#A78BFA"};
     case "arrow": return {...base,x0:cx-45,y0:cy,x1:cx+45,y1:cy,w:8,color:"#F472B6",filled:false};
@@ -844,6 +848,24 @@ function drawObject(o, ghost){
       ctx.beginPath(); ctx.moveTo(o.x1,o.y1); ctx.lineTo(b1x,b1y); ctx.lineTo(b2x,b2y); ctx.closePath();
       o.filled?ctx.fill():ctx.stroke();
       break; }
+    case "gauge": {
+      const r=Math.max(1,o.r);
+      const start=(typeof o.startAngle==="number"&&isFinite(o.startAngle))?o.startAngle:0;
+      const end=(typeof o.endAngle==="number"&&isFinite(o.endAngle))?o.endAngle:135;
+      let sweep=end-start; sweep=((sweep%360)+360)%360; if(sweep===0) sweep=360;
+      const mn=typeof o.min==="number"?o.min:0, mx=typeof o.max==="number"?o.max:100;
+      const val=Math.max(mn,Math.min(mx,typeof o.value==="number"?o.value:mn));
+      const pct=(val-mn)/Math.max(1,mx-mn);
+      const th=Math.min(16,Math.max(1,Math.round(typeof o.thickness==="number"?o.thickness:1)),r);
+      const rr=r-(th-1)/2;
+      ctx.lineWidth=th;
+      ctx.strokeStyle=o.trackColor;
+      ctx.beginPath(); ctx.arc(o.x,o.y,rr,start*Math.PI/180,(start+sweep)*Math.PI/180); ctx.stroke();
+      if(pct>0){
+        ctx.strokeStyle=o.fillColor;
+        ctx.beginPath(); ctx.arc(o.x,o.y,rr,start*Math.PI/180,(start+sweep*pct)*Math.PI/180); ctx.stroke();
+      }
+      break; }
     case "progress": {
       const [x1,x2]=norm(o.x1,o.x2),[y1,y2]=norm(o.y1,o.y2);
       const pct=Math.min(1,Math.max(0,(o.value-o.min)/Math.max(1,(o.max-o.min))));
@@ -903,7 +925,7 @@ function selBox(o){
   switch(o.type){
     case "rect": case "fillrect": case "roundrect": case "progress": { const [x1,x2]=norm(o.x1,o.x2),[y1,y2]=norm(o.y1,o.y2); return {x:x1,y:y1,w:x2-x1+1,h:y2-y1+1}; }
     case "line": case "divider": case "arrow": { const [x1,x2]=norm(o.x1??o.x0,o.x2??o.x1),[y1,y2]=norm(o.y1??o.y0,o.y2??o.y1); return {x:x1-3,y:y1-3,w:x2-x1+7,h:y2-y1+7}; }
-    case "circle": case "fillcircle": return {x:o.x-o.r,y:o.y-o.r,w:o.r*2+1,h:o.r*2+1};
+    case "circle": case "fillcircle": case "gauge": return {x:o.x-o.r,y:o.y-o.r,w:o.r*2+1,h:o.r*2+1};
     case "triangle": { const m=Math.max(o.w,o.h); return {x:o.xc-m/2-4,y:o.yc-m/2-4,w:m+8,h:m+8}; }
     case "pixel": return {x:o.x-3,y:o.y-3,w:7,h:7};
     case "text": { const m=textMetrics.get(o.id)||{w:60,h:o.lineH}; if(m.bitmap) return {x:o.x,y:o.y,w:m.w,h:m.h}; const vert=o.direction%2===1; return {x:o.x,y:o.y,w:vert?m.h:m.w,h:vert?m.w:m.h,rotated:true,dir:o.direction}; }
@@ -926,7 +948,7 @@ function handles(o){
     case "rect": case "fillrect": case "roundrect": case "progress": { const [x1,x2]=norm(o.x1,o.x2),[y1,y2]=norm(o.y1,o.y2); return [[x1,y1],[x2,y1],[x1,y2],[x2,y2]]; }
     case "line": case "divider": return [[o.x1,o.y1],[o.x2,o.y2]];
     case "arrow": return [[o.x0,o.y0],[o.x1,o.y1]];
-    case "circle": case "fillcircle": return [[o.x+o.r,o.y]];
+    case "circle": case "fillcircle": case "gauge": return [[o.x+o.r,o.y]];
     case "text": { const b=selBox(o); return [[b.x,b.y]]; }
     default: return [];
   }
@@ -953,7 +975,7 @@ function hitTest(x,y){
 function handlePart(o,hx,hy){
   if(o.type==="line"||o.type==="divider") return (hx===o.x1&&hy===o.y1)?"p1":"p2";
   if(o.type==="arrow") return (hx===o.x0&&hy===o.y0)?"p1":"p2";
-  if(o.type==="circle"||o.type==="fillcircle") return "r";
+  if(o.type==="circle"||o.type==="fillcircle"||o.type==="gauge") return "r";
   if(o.type==="text") return "move";
   const norm=(a,b)=>a<=b?[a,b]:[b,a];
   const [x1,x2]=norm(o.x1,o.x2),[y1,y2]=norm(o.y1,o.y2);
@@ -970,6 +992,19 @@ function pointIn(o,x,y,tol){
     case "line": case "divider": return nearSeg(o.x1,o.y1,o.x2,o.y2);
     case "arrow": return nearSeg(o.x0,o.y0,o.x1,o.y1);
     case "circle": case "fillcircle": { const d=Math.hypot(x-o.x,y-o.y); return o.type==="fillcircle"?d<=o.r+tol:Math.abs(d-o.r)<=tol; }
+    case "gauge": {
+      const d=Math.hypot(x-o.x,y-o.y);
+      const rr=Math.max(1,o.r);
+      const th=Math.min(16,Math.max(1,Math.round(typeof o.thickness==="number"?o.thickness:1)),rr);
+      if(d>rr+tol || d<rr-th-tol) return false;
+      const start=(typeof o.startAngle==="number"&&isFinite(o.startAngle))?o.startAngle:0;
+      const end=(typeof o.endAngle==="number"&&isFinite(o.endAngle))?o.endAngle:135;
+      let sweep=end-start; sweep=((sweep%360)+360)%360; if(sweep===0) sweep=360;
+      if(sweep>=359.999) return true;
+      const a=Math.atan2(y-o.y,x-o.x)*180/Math.PI;
+      const rel=((a-start)%360+360)%360;
+      return rel<=sweep+5;
+    }
     case "triangle": { const m=Math.max(o.w,o.h)/2+tol; return Math.abs(x-o.xc)<=m&&Math.abs(y-o.yc)<=m; }
     case "pixel": return Math.abs(x-o.x)<=tol&&Math.abs(y-o.y)<=tol;
     case "text": { const m=textMetrics.get(o.id)||{w:60,h:o.lineH};
@@ -1006,7 +1041,10 @@ canvas.addEventListener("pointermove", e=>{
     if("x0"in o) shift(["x0","x"],["y0","y"],["x1","x"],["y1","y"]);
   } else if(drag.part==="p1"){ "x1"in o?shift(["x1","x"],["y1","y"]):shift(["x0","x"],["y0","y"]); }
   else if(drag.part==="p2"){ shift(["x1","x"],["y1","y"]); if("x2"in o){o.x1=g.x1;o.y1=g.y1;shift(["x2","x"],["y2","y"]);} }
-  else if(drag.part==="r"){ o.r=Math.max(1,S(Math.hypot(x-o.x,y-o.y))); }
+  else if(drag.part==="r"){
+    o.r=Math.max(1,S(Math.hypot(x-o.x,y-o.y)));
+    if(o.type==="gauge") o.thickness=Math.max(1,Math.min(16,Math.round(o.thickness||6),o.r));
+  }
   else if(["se","nw","ne","sw"].includes(drag.part)){
     const norm=(a,b)=>a<=b?[a,b]:[b,a];
     let [ax,bx]=norm(g.x1,g.x2),[ay,by]=norm(g.y1,g.y2);
@@ -1137,8 +1175,23 @@ function renderProps(){
       h+=colorProp("Color","color",s.color);
       if(s.type==="roundrect") h+=numProp("Corner radius","r",s.r,1,120);
       break;
-    case "circle": case "fillcircle":
+    case "circle":
       h+=pair(numProp("Center X","x",s.x),numProp("Center Y","y",s.y))+pair(numProp("Radius","r",s.r,1,400),`<div></div>`)+colorProp("Color","color",s.color); break;
+    case "fillcircle":
+      h+=pair(numProp("Center X","x",s.x),numProp("Center Y","y",s.y))+pair(numProp("Radius","r",s.r,1,400),`<div></div>`)+colorProp("Color","color",s.color);
+      h+=`<label class="check"><input type="checkbox" data-prop="dynamicColor" ${s.dynamicColor?"checked":""}> Dynamic color <small>LED mode — setter takes a new RGB565 colour</small></label>`;
+      h+=`<div class="field"><label>Setter name</label><input type="text" data-prop="varName" value="${escapeHtml(s.varName||"")}" class="mono" spellcheck="false"></div>`;
+      h+=`<p class="hint">${s.dynamicColor?`Emits <code>ui_set_&lt;name&gt;(TFT_t *dev, uint16_t color)</code>, which repaints the dot — pass <code>rgb565(r,g,b)</code>, a macro such as <code>RED</code>, or <code>0</code> for off.`:`Static colour; no setter is emitted.`}</p>`; break;
+    case "gauge":
+      h+=pair(numProp("Center X","x",s.x),numProp("Center Y","y",s.y))+pair(numProp("Radius","r",s.r,1,400),`<div></div>`);
+      h+=numProp("Ring thickness","thickness",s.thickness,1,16);
+      h+=pair(numProp("Start angle °","startAngle",s.startAngle,-360,720),numProp("End angle °","endAngle",s.endAngle,-360,720));
+      h+=`<div class="field"><label>Default value: <b id="pvLab" style="color:var(--text)">${s.value}</b> (min ${s.min} – max ${s.max})</label>
+        <input type="range" data-prop="value" min="${s.min}" max="${s.max}" value="${s.value}" style="width:100%;accent-color:var(--accent)"></div>`;
+      h+=pair(numProp("Min","min",s.min),numProp("Max","max",s.max));
+      h+=`<div class="field"><label>Setter name</label><input type="text" data-prop="varName" value="${escapeHtml(s.varName||"")}" class="mono" spellcheck="false"></div>`;
+      h+=colorProp("Track","trackColor",s.trackColor)+colorProp("Fill","fillColor",s.fillColor);
+      h+=`<p class="hint">Emits <code>ui_set_&lt;name&gt;(TFT_t *dev, int value)</code>; the value is clamped to min..max and the arc is redrawn. Angles are degrees clockwise from 3 o'clock; the sweep is end − start (a full circle when equal). Ring thickness is 1–16 px.</p>`; break;
     case "triangle":
       h+=pair(numProp("Center X","xc",s.xc),numProp("Center Y","yc",s.yc))+pair(numProp("Width","w",s.w,1,600),numProp("Height","h",s.h,1,600));
       h+=pair(numProp("Angle °","angle",s.angle,0,360),`<div></div>`)+colorProp("Color","color",s.color); break;
@@ -1187,7 +1240,7 @@ $("props").addEventListener("input", e=>{
   }
   if(p==="engine" && v==="bitmap" && (!s.lineH || s.lineH>12)) s.lineH=8;
   s[p]=v;
-  if(s.type==="progress"){
+  if(s.type==="progress"||s.type==="gauge"){
     const mn0=typeof s.min==="number"?s.min:0, mx0=typeof s.max==="number"?s.max:100;
     if(p==="min" && v>=mx0) s.max=v+1;
     if(p==="max" && v<=mn0) s.min=v-1;
@@ -1200,6 +1253,10 @@ $("props").addEventListener("input", e=>{
     const mxIn=document.querySelector('input[data-prop="max"]'); if(mxIn) mxIn.value=s.max;
     const l=$("pvLab"); if(l) l.textContent=s.value;
   }
+  if(s.type==="gauge"){
+    s.thickness=Math.max(1,Math.min(16,Math.round(typeof s.thickness==="number"?s.thickness:6)));
+    s.thickness=Math.min(s.thickness,Math.max(1,Math.round(s.r)));
+  }
   if(s.engine==="bitmap"){
     const F=bitmapFont(s.bfont);
     const sc=Math.max(1,Math.min(8,typeof s.scale==="number"?s.scale:1));
@@ -1211,7 +1268,7 @@ $("props").addEventListener("input", e=>{
     box_syncColor(el,p,v);
   }
   render(); renderCode();
-  if(p==="fill"||p==="underline"||p==="engine"||p==="bfont"||p==="lineH"||p==="kind"||p==="setterType"||p==="bg") renderProps();
+  if(p==="fill"||p==="underline"||p==="engine"||p==="bfont"||p==="lineH"||p==="kind"||p==="setterType"||p==="bg"||p==="dynamicColor") renderProps();
   renderLayers();
 });
 $("props").addEventListener("change", e=>{ if(e.target.dataset.prop) pushHistory(); });
@@ -1388,6 +1445,58 @@ function valueSetters(dv, valueNames, flushFn){
   });
   return L;
 }
+function gaugeArcHelper(){
+  return [
+`// Arc helper: 60 segments per full turn. Each ring is stroked one pixel thick,`,
+`// so a thicker ring is built from concentric rings. Coordinates are clamped to the display,`,
+`// so partially off-canvas gauges cannot wrap uint16_t line coordinates.`,
+`static void ui_gauge_arc(TFT_t *dev, int cx, int cy, int r, float a0deg, float a1deg, uint16_t color, int w, int h, int thick) {`,
+`    if (r < 1) return;`,
+`    if (thick < 1) thick = 1;`,
+`    if (thick > r) thick = r;`,
+`    float a0 = a0deg * 0.017453293f;`,
+`    float a1 = a1deg * 0.017453293f;`,
+`    float sweep = a1 - a0;`,
+`    if (sweep <= 0.0f) sweep += 6.2831853f;`,
+`    if (sweep > 6.2831853f) sweep = 6.2831853f;`,
+`    int n = (int)(sweep * 60.0f / 6.2831853f) + 1;`,
+`    if (n < 2) n = 2;`,
+`    for (int ring = 0; ring < thick; ring++) {`,
+`        int rr = r - ring;`,
+`        int px = cx + (int)(rr * cosf(a0));`,
+`        int py = cy + (int)(rr * sinf(a0));`,
+`        if (px < 0) px = 0; else if (px > w - 1) px = w - 1;`,
+`        if (py < 0) py = 0; else if (py > h - 1) py = h - 1;`,
+`        for (int i = 1; i < n; i++) {`,
+`            float a = a0 + sweep * i / (n - 1);`,
+`            int nx = cx + (int)(rr * cosf(a));`,
+`            int ny = cy + (int)(rr * sinf(a));`,
+`            if (nx < 0) nx = 0; else if (nx > w - 1) nx = w - 1;`,
+`            if (ny < 0) ny = 0; else if (ny > h - 1) ny = h - 1;`,
+`            if (nx != px || ny != py) lcdDrawLine(dev, px, py, nx, ny, color);`,
+`            px = nx; py = ny;`,
+`        }`,
+`    }`,
+`}`,
+  ].join("\n");
+}
+function gaugeNumber(n){
+  return Number.isInteger(n)?`${n}.0f`:`${n.toFixed(4)}f`;
+}
+function gaugeArcs(o,dv){
+  const r=Math.max(1,o.r);
+      const start=(typeof o.startAngle==="number"&&isFinite(o.startAngle))?o.startAngle:0;
+      const end=(typeof o.endAngle==="number"&&isFinite(o.endAngle))?o.endAngle:135;
+  let sweep=end-start; sweep=((sweep%360)+360)%360; if(sweep===0) sweep=360;
+  const mn=typeof o.min==="number"?o.min:0, mx=typeof o.max==="number"?o.max:100;
+  const val=Math.max(mn,Math.min(mx,typeof o.value==="number"?o.value:mn));
+  const pct=(val-mn)/Math.max(1,mx-mn);
+  const DW=state.display.w||240, DH=state.display.h||240;
+  const th=Math.min(16,Math.max(1,Math.round(typeof o.thickness==="number"?o.thickness:1)),r);
+  const track=`ui_gauge_arc(${dv}, ${o.x}, ${o.y}, ${r}, ${gaugeNumber(start)}, ${gaugeNumber(start+sweep)}, ${cColor(o.trackColor)}, ${DW}, ${DH}, ${th});`;
+  const fill=pct>0?`ui_gauge_arc(${dv}, ${o.x}, ${o.y}, ${r}, ${gaugeNumber(start)}, ${gaugeNumber(start+sweep*pct)}, ${cColor(o.fillColor)}, ${DW}, ${DH}, ${th});`:"";
+  return {r,start,sweep,pct,track,fill};
+}
 function progressSetters(dv, names, flushFn){
   const bars=state.objects.filter(o=>o.type==="progress"&&o.visible);
   if(!bars.length) return [];
@@ -1423,6 +1532,62 @@ function progressSetters(dv, names, flushFn){
   });
   return L;
 }
+function gaugeSetters(dv, names, flushFn){
+  const gauges=state.objects.filter(o=>o.type==="gauge"&&o.visible);
+  if(!gauges.length) return [];
+  const L=[`// ---- circular gauge setters ----`,
+    `// Each setter clamps the integer value to min..max and redraws the arc.`];
+  gauges.forEach(o=>{
+    const v=names.get(o.id); if(!v) return;
+    const r=Math.max(1,o.r);
+    const start=(typeof o.startAngle==="number"&&isFinite(o.startAngle))?o.startAngle:0;
+    const end=(typeof o.endAngle==="number"&&isFinite(o.endAngle))?o.endAngle:135;
+    let sweep=end-start; sweep=((sweep%360)+360)%360; if(sweep===0) sweep=360;
+    const mn=typeof o.min==="number"?o.min:0;
+    const mx=typeof o.max==="number"?o.max:100;
+    const den=Math.max(1,mx-mn);
+    const deltaExpr=mn<0?`((int32_t)value + ${-mn})`:`((int32_t)value - ${mn})`;
+    const DW=state.display.w||240, DH=state.display.h||240;
+    const ex=Math.max(0,Math.min(o.x-r,DW-1)), ey=Math.max(0,Math.min(o.y-r,DH-1));
+    const ex2=Math.max(ex,Math.min(o.x+r,DW-1)), ey2=Math.max(ey,Math.min(o.y+r,DH-1));
+    L.push(`void ui_set_${v}(TFT_t *${dv}, int value) {`);
+    L.push(`    if (value < ${mn}) value = ${mn};`);
+    L.push(`    if (value > ${mx}) value = ${mx};`);
+    const th=Math.min(16,Math.max(1,Math.round(typeof o.thickness==="number"?o.thickness:1)),r);
+    L.push(`    ui_gauge_arc(${dv}, ${o.x}, ${o.y}, ${r}, ${gaugeNumber(start)}, ${gaugeNumber(start+sweep)}, ${cColor(o.trackColor)}, ${DW}, ${DH}, ${th});`);
+    L.push(`    float frac = (float)${deltaExpr} / (float)${den};`);
+    L.push(`    if (frac > 0.0f) ui_gauge_arc(${dv}, ${o.x}, ${o.y}, ${r}, ${gaugeNumber(start)}, ${gaugeNumber(start)} + ${gaugeNumber(sweep)} * frac, ${cColor(o.fillColor)}, ${DW}, ${DH}, ${th});`);
+    L.push(`    // dirty rect: x=${ex}..${ex2}, y=${ey}..${ey2} (${ex2-ex+1}x${ey2-ey+1} px)`);
+    if(flushFn) L.push(`    ${flushFn}(${dv}, ${ex}, ${ey}, ${ex2}, ${ey2}); // partial refresh of the dirty rect`);
+    L.push(`    if (lcdIsFrameBuffer(dev)) {`);
+    L.push(`        lcdDrawFinish(dev); // flush the framebuffer after a dynamic update`);
+    L.push(`    }`);
+    L.push(`}`);
+  });
+  return L;
+}
+function colorSetters(dv, names, flushFn){
+  const dots=state.objects.filter(o=>o.type==="fillcircle"&&o.visible&&o.dynamicColor);
+  if(!dots.length) return [];
+  const L=[`// ---- fill circle colour setters ----`,
+    `// Each setter repaints the dot with a new RGB565 colour.`];
+  dots.forEach(o=>{
+    const v=names.get(o.id); if(!v) return;
+    const r=Math.max(1,o.r);
+    const DW=state.display.w||240, DH=state.display.h||240;
+    const ex=Math.max(0,Math.min(o.x-r,DW-1)), ey=Math.max(0,Math.min(o.y-r,DH-1));
+    const ex2=Math.max(ex,Math.min(o.x+r,DW-1)), ey2=Math.max(ey,Math.min(o.y+r,DH-1));
+    L.push(`void ui_set_${v}(TFT_t *${dv}, uint16_t color) {`);
+    L.push(`    lcdDrawFillCircle(${dv}, ${o.x}, ${o.y}, ${r}, color);`);
+    L.push(`    // dirty rect: x=${ex}..${ex2}, y=${ey}..${ey2} (${ex2-ex+1}x${ey2-ey+1} px)`);
+    if(flushFn) L.push(`    ${flushFn}(${dv}, ${ex}, ${ey}, ${ex2}, ${ey2}); // partial refresh of the dirty rect`);
+    L.push(`    if (lcdIsFrameBuffer(dev)) {`);
+    L.push(`        lcdDrawFinish(dev); // flush the framebuffer after a dynamic update`);
+    L.push(`    }`);
+    L.push(`}`);
+  });
+  return L;
+}
 function genDraw(){
   const fn=cIdent($("funcName").value,"draw_ui");
   const dv=cIdent($("devVar").value,"dev");
@@ -1435,15 +1600,21 @@ function genDraw(){
   const fonts=[...new Set(fontTexts.map(o=>cIdent((o.font||"fx16G").trim(),"fx16G")))];
   const valueTexts=state.objects.filter(o=>o.type==="text"&&o.visible&&o.kind==="value");
   const progressBars=state.objects.filter(o=>o.type==="progress"&&o.visible);
+  const gaugeBars=state.objects.filter(o=>o.type==="gauge"&&o.visible);
+  const colorDots=state.objects.filter(o=>o.type==="fillcircle"&&o.visible&&o.dynamicColor);
   const valueNames=new Map(), usedNames=new Set();
   valueTexts.forEach(o=>valueNames.set(o.id, uniqueName(cIdent((o.varName||slugify(o.name||o.text||"value")).trim(),"value"), usedNames)));
   progressBars.forEach(o=>valueNames.set(o.id, uniqueName(cIdent((o.varName||slugify(o.name||"progress")).trim(),"value"), usedNames)));
+  gaugeBars.forEach(o=>valueNames.set(o.id, uniqueName(cIdent((o.varName||slugify(o.name||"gauge")).trim(),"value"), usedNames)));
+  colorDots.forEach(o=>valueNames.set(o.id, uniqueName(cIdent((o.varName||slugify(o.name||"dot")).trim(),"value"), usedNames)));
   const sig = fonts.length? [...new Set([dv,...fonts])] : [dv];
   let L=[];
+  if(gaugeBars.length) L.push("#include <math.h>");
   L.push(`// Generated by ST7789 UI Designer`);
   L.push(`// Display ${w}x${h}, offset(${ox},${oy}) — nopnop2002/esp-idf-st7789`);
   if(bitmapFonts.length) L.push(`// Bitmap text: requires ${bitmapFonts.map(f=>`#include "${f.header}"`).join(" + ")}`);
   bitmapFonts.forEach(f=>L.push(bitmapFontHelper(f)));
+  if(gaugeBars.length) L.push(gaugeArcHelper());
   L.push(`void ${fn}(TFT_t *${dv}${fonts.map(f=>`, FontxFile *${f}`).join("")}) {`);
   if(clear) L.push(`\tlcdFillScreen(${dv}, ${cColor(bg)});`);
   if(clear&&state.objects.length) L.push("");
@@ -1492,6 +1663,12 @@ function genDraw(){
         if(o.underline) t+=`\tlcdUnsetFontUnderLine(${dv});\n`;
         if(o.fill) t+=`\tlcdUnsetFontFill(${dv});\n`;
         L.push(t.trimEnd()); break; }
+      case "gauge": {
+        let t=c("gauge");
+        const g=gaugeArcs(o,dv);
+        t+=`\t${g.track}\n`;
+        if(g.fill) t+=`\t${g.fill}\n`;
+        L.push(t.trimEnd()); break; }
       case "progress": {
         const [x1,x2]=n(o.x1,o.x2),[y1,y2]=n(o.y1,o.y2);
         const mn=typeof o.min==="number"?o.min:0, mx=typeof o.max==="number"?o.max:100;
@@ -1516,6 +1693,14 @@ function genDraw(){
     L.push(``);
     L.push(...progressSetters(dv, valueNames, flushFn));
   }
+  if(gaugeBars.length){
+    L.push(``);
+    L.push(...gaugeSetters(dv, valueNames, flushFn));
+  }
+  if(colorDots.length){
+    L.push(``);
+    L.push(...colorSetters(dv, valueNames, flushFn));
+  }
   return L.join("\n");
 }
 // Normalise one user-supplied include line.
@@ -1537,10 +1722,12 @@ function genFull(){
   const ff=$("fontFile").value||"/fonts/ILGH16XB.FNT";
   const decl = fonts.length? fonts.map(f=>`FontxFile ${f}[2];`).join("\n")+"\n" : "";
   const valueTexts=state.objects.filter(o=>o.type==="text"&&o.visible&&o.kind==="value");
+  const gaugeBars=state.objects.filter(o=>o.type==="gauge"&&o.visible);
   const extraIncludes=(state.extraIncludes||[]).map(normalizeInclude).filter(Boolean);
   const init = fonts.length? fonts.map(f=>`\tInitFontx(${f}, "${escC(ff)}", ""); // mount SPIFFS first`).join("\n")+"\n" : "";
   return `#include <stdio.h>
 ${valueTexts.length?'#include <string.h>\n':''}
+${gaugeBars.length?'#include <math.h>\n':''}
 ${extraIncludes.length?extraIncludes.join("\n")+"\n":''}
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -1617,7 +1804,7 @@ function importJSON(text){
     if(d.display) Object.assign(state.display,{w:d.display.w|0||240,h:d.display.h|0||240,ox:d.display.ox|0,oy:d.display.oy|0,bg:d.display.bg||"#000000"});
     if(d.settings){ if(d.settings.func)$("funcName").value=d.settings.func; if(d.settings.dev)$("devVar").value=d.settings.dev; if(Array.isArray(d.settings.includes)) state.extraIncludes=d.settings.includes.map(String); if(d.settings.flush) $("flushRect").value=d.settings.flush; }
     state.objects=d.objects.filter(o=>o&&o.type&&o.id);
-    state.objects.forEach(o=>{normalizeText(o);normalizeProgress(o);});
+    state.objects.forEach(o=>{normalizeText(o);normalizeProgress(o);normalizeGauge(o);normalizeFillCircle(o);});
     state.selectedId=null; syncDisplayInputs(); pushHistory(); updateAll();
     toast(`Imported ${state.objects.length} widgets`);
   }catch{ toast("❌ Invalid layout file"); }
@@ -1724,12 +1911,41 @@ function normalizeProgress(o){
   if(typeof o.fillColor!=="string" || !o.fillColor) o.fillColor="#22C55E";
   if(typeof o.borderColor!=="string" || !o.borderColor) o.borderColor="#64748B";
 }
+function normalizeGauge(o){
+  if(o.type!=="gauge") return;
+  if(typeof o.x!=="number" || !isFinite(o.x)) o.x=Math.round(state.display.w/2);
+  if(typeof o.y!=="number" || !isFinite(o.y)) o.y=Math.round(state.display.h/2);
+  if(typeof o.r!=="number" || !isFinite(o.r) || o.r<1) o.r=40;
+  if(typeof o.thickness!=="number" || !isFinite(o.thickness)) o.thickness=6;
+  o.thickness=Math.max(1,Math.min(16,Math.round(o.thickness)));
+  o.thickness=Math.min(o.thickness,Math.max(1,Math.round(o.r)));
+  if(typeof o.startAngle!=="number" || !isFinite(o.startAngle)) o.startAngle=-135;
+  if(typeof o.endAngle!=="number" || !isFinite(o.endAngle)) o.endAngle=135;
+  if(typeof o.min!=="number" || !isFinite(o.min)) o.min=0;
+  if(typeof o.max!=="number" || !isFinite(o.max)) o.max=100;
+  o.min=Math.round(o.min); o.max=Math.round(o.max);
+  if(o.max<=o.min) o.max=o.min+1;
+  if(typeof o.value!=="number" || !isFinite(o.value)) o.value=o.min;
+  o.value=Math.max(o.min,Math.min(o.max,Math.round(o.value)));
+  if(typeof o.varName!=="string" || !o.varName.trim()) o.varName=slugify(o.name||"gauge");
+  if(typeof o.trackColor!=="string" || !o.trackColor) o.trackColor="#1E293B";
+  if(typeof o.fillColor!=="string" || !o.fillColor) o.fillColor="#22C55E";
+}
+function normalizeFillCircle(o){
+  if(o.type!=="fillcircle") return;
+  if(typeof o.x!=="number" || !isFinite(o.x)) o.x=Math.round(state.display.w/2);
+  if(typeof o.y!=="number" || !isFinite(o.y)) o.y=Math.round(state.display.h/2);
+  if(typeof o.r!=="number" || !isFinite(o.r) || o.r<1) o.r=24;
+  if(typeof o.color!=="string" || !o.color) o.color="#EF4444";
+  if(typeof o.varName!=="string" || !o.varName.trim()) o.varName=slugify(o.name||"dot");
+  o.dynamicColor=o.dynamicColor===true;
+}
 function loadDemo(kind){
   counters={};
   if(kind==="weather") demoWeather();
   else if(kind==="ttgo") demoTTGO();
   else demoDashboard();
-  state.objects.forEach(o=>{normalizeText(o);normalizeProgress(o);});
+  state.objects.forEach(o=>{normalizeText(o);normalizeProgress(o);normalizeGauge(o);normalizeFillCircle(o);});
   state.selectedId=null; syncDisplayInputs(); pushHistory(); updateAll();
   toast("Demo loaded — drag widgets around!");
 }
