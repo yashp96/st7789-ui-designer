@@ -171,6 +171,47 @@ setter once after `draw_ui()` if you want the real variable's value on screen at
 startup; and the setters are emitted after `draw_ui()`, so call them from a
 function defined later in the file (e.g. `app_main`) or add a prototype.
 
+## Progress bars
+
+A progress bar is a single integer-driven widget. Its **Default value** slider
+(plus **Min** and **Max** fields, defaulting to 0 and 100) sets what
+`draw_ui()` renders at boot. The bar always fills from the left edge: the fill
+rectangle is inset by one pixel inside the border, and its width is
+`round((x2 − x1 − 1) × (value − min) / (max − min))`, clamped to `0 … x2 − x1 − 1`.
+The background, fill and border colours are configurable.
+
+The generated code also emits one setter per visible bar, named
+`ui_set_<setter name>` (the name defaults to a slugified widget name and is
+de-duplicated across bars and value text widgets):
+
+```c
+void ui_set_batt(TFT_t *dev, int value) {
+    if (value < 0) value = 0;
+    if (value > 100) value = 100;
+    int32_t bar_w = (int32_t)(214) * ((int32_t)value - 0) / 100;
+    if (bar_w < 0) bar_w = 0;
+    if (bar_w > 214) bar_w = 214;
+    // dirty rect: x=12..227, y=176..194 (216x19 px)
+    lcdDrawFillRect(dev, 12, 176, 227, 194, rgb565(17, 24, 39));
+    if (bar_w > 0)
+        lcdDrawFillRect(dev, 13, 177, 12 + bar_w, 193, rgb565(34, 197, 94));
+    lcdDrawRect(dev, 12, 176, 227, 194, rgb565(100, 116, 139));
+    if (lcdIsFrameBuffer(dev)) {
+        lcdDrawFinish(dev); // flush the framebuffer after a dynamic update
+    }
+}
+```
+
+The setter takes an `int`, clamps it to `min..max`, recomputes the fill width
+with `int32_t` arithmetic (so values below `min` cannot underflow), repaints the
+bar’s background, fill and border, and flushes only in framebuffer builds. It
+is not an incremental diff: the whole bar cell is redrawn, which is cheap and
+guarantees no stale fill remains when the value shrinks. Call it whenever the
+reading changes, e.g. `ui_set_batt(dev, battery_percent)`; `draw_ui()` already
+shows the default value, so a startup call is optional. If a **Partial refresh
+helper** is configured in Codegen, the setter also calls it with the bar’s
+bounding rectangle before flushing.
+
 ## Bitmap font mode
 
 Text widgets render with a plain 5×7-style bitmap table by default (see the

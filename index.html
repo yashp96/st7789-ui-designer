@@ -407,7 +407,7 @@ dialog::backdrop{background:rgba(0,0,0,.65);backdrop-filter:blur(3px)}
     <ul>
       <li>📦 Driver: <a href="https://github.com/nopnop2002/esp-idf-st7789" target="_blank" rel="noopener">nopnop2002/esp-idf-st7789</a></li>
       <li>🔤 Font direction calls (<code>lcdSetFontDirection</code>) are generated automatically per text widget.</li>
-      <li>📊 Progress bars can emit <b>dynamic</b> code driven by a <code>pct</code> variable — see the widget option.</li>
+      <li>📊 Progress bars emit a value-driven setter <code>ui_set_&lt;name&gt;(TFT_t *dev, int value)</code>: the value is clamped to the bar's min..max range and the bar is redrawn. The default value in the Properties panel is what <code>draw_ui()</code> draws at boot.</li>
       <li>↕ <b>Baseline offset</b> on a text widget compensates for the library's bottom-anchored glyphs; change it when you switch FontX files.</li>
       <li>➤ Arrow heads follow the library geometry — the head's base sits at the start of the segment, so short arrows get wide heads.</li>
       <li>⚠️ <code>lcdDrawLine</code> on the device is always 1 px; the width slider only affects this preview.</li>
@@ -658,6 +658,7 @@ function pushHistory(){
 function restore(s){
   const data = JSON.parse(s);
   state.display = data.d; state.objects = data.o; state.extraIncludes = data.x||[];
+  state.objects.forEach(o=>{normalizeText(o);normalizeProgress(o);});
   if(!sel()) state.selectedId = null;
   syncDisplayInputs(); syncCodegenInputs(); updateAll();
 }
@@ -847,7 +848,7 @@ function drawObject(o, ghost){
       const [x1,x2]=norm(o.x1,o.x2),[y1,y2]=norm(o.y1,o.y2);
       const pct=Math.min(1,Math.max(0,(o.value-o.min)/Math.max(1,(o.max-o.min))));
       ctx.fillStyle=o.bgColor; ctx.fillRect(x1,y1,x2-x1+1,y2-y1+1);
-      ctx.fillStyle=o.fillColor; ctx.fillRect(x1+1,y1+1,Math.round((x2-x1-1)*pct),y2-y1-1);
+      ctx.fillStyle=o.fillColor; ctx.fillRect(x1+1,y1+1,Math.floor((x2-x1-1)*pct),y2-y1-1);
       ctx.strokeStyle=o.borderColor; ctx.lineWidth=1; ctx.strokeRect(x1+.5,y1+.5,x2-x1,y2-y1);
       break; }
     case "text": {
@@ -1149,11 +1150,12 @@ function renderProps(){
       break;
     case "progress":
       h+=pair(numProp("X1","x1",s.x1),numProp("Y1","y1",s.y1))+pair(numProp("X2","x2",s.x2),numProp("Y2","y2",s.y2));
-      h+=`<div class="field"><label>Value: <b id="pvLab" style="color:var(--text)">${s.value}</b> (min ${s.min} – max ${s.max})</label>
+      h+=`<div class="field"><label>Default value: <b id="pvLab" style="color:var(--text)">${s.value}</b> (min ${s.min} – max ${s.max})</label>
         <input type="range" data-prop="value" min="${s.min}" max="${s.max}" value="${s.value}" style="width:100%;accent-color:var(--accent)"></div>`;
       h+=pair(numProp("Min","min",s.min),numProp("Max","max",s.max));
+      h+=`<div class="field"><label>Setter name</label><input type="text" data-prop="varName" value="${escapeHtml(s.varName||"")}" class="mono" spellcheck="false"></div>`;
       h+=colorProp("Border","borderColor",s.borderColor)+colorProp("Fill","fillColor",s.fillColor)+colorProp("Background","bgColor",s.bgColor);
-      h+=`<label class="check"><input type="checkbox" data-prop="dynamic" ${s.dynamic?"checked":""}> Dynamic code <small>driven by pct variable</small></label>`; break;
+      h+=`<p class="hint">Emits <code>ui_set_&lt;name&gt;(TFT_t *dev, int value)</code>; the value is clamped to min..max and the bar is redrawn. The name only labels the setter — pass your own integer when calling it.</p>`; break;
   }
   h+=`<div class="divider"></div>
     <div class="code-actions">
@@ -1173,6 +1175,7 @@ $("props").addEventListener("input", e=>{
   const p=el.dataset.prop;
   let v = el.type==="checkbox" ? el.checked : el.value;
   if(el.type==="number"||el.type==="range") v=parseInt(v,10);
+  if((el.type==="number"||el.type==="range") && !isFinite(v)) return;
   if(p==="direction") v=parseInt(v,10);
   if((p==="text"||p==="name"||p==="font"||p==="engine"||p==="kind")) v=String(v);
   if(p==="varName") v=cIdent(v,"value");
@@ -1184,6 +1187,19 @@ $("props").addEventListener("input", e=>{
   }
   if(p==="engine" && v==="bitmap" && (!s.lineH || s.lineH>12)) s.lineH=8;
   s[p]=v;
+  if(s.type==="progress"){
+    const mn0=typeof s.min==="number"?s.min:0, mx0=typeof s.max==="number"?s.max:100;
+    if(p==="min" && v>=mx0) s.max=v+1;
+    if(p==="max" && v<=mn0) s.min=v-1;
+    const mn=typeof s.min==="number"?s.min:0, mx=typeof s.max==="number"?s.max:100;
+    if(typeof s.value!=="number" || !isFinite(s.value)) s.value=mn;
+    s.value=Math.max(mn,Math.min(mx,Math.round(s.value)));
+    const rg=document.querySelector('input[data-prop="value"]');
+    if(rg){ rg.min=s.min; rg.max=s.max; rg.value=s.value; }
+    const mnIn=document.querySelector('input[data-prop="min"]'); if(mnIn) mnIn.value=s.min;
+    const mxIn=document.querySelector('input[data-prop="max"]'); if(mxIn) mxIn.value=s.max;
+    const l=$("pvLab"); if(l) l.textContent=s.value;
+  }
   if(s.engine==="bitmap"){
     const F=bitmapFont(s.bfont);
     const sc=Math.max(1,Math.min(8,typeof s.scale==="number"?s.scale:1));
@@ -1194,7 +1210,6 @@ $("props").addEventListener("input", e=>{
   if(el.type==="color"||(el.type==="text"&&/color/i.test(p))){
     box_syncColor(el,p,v);
   }
-  if(p==="value"){ const l=$("pvLab"); if(l) l.textContent=v; }
   render(); renderCode();
   if(p==="fill"||p==="underline"||p==="engine"||p==="bfont"||p==="lineH"||p==="kind"||p==="setterType"||p==="bg") renderProps();
   renderLayers();
@@ -1282,10 +1297,9 @@ function openFontHeader(id){
   $("fontHeaderPre").textContent=bitmapHeaderSource(F);
   $("fontHeaderDialog").showModal();
 }
-function valueSetters(dv, valueNames){
+function valueSetters(dv, valueNames, flushFn){
   const vals=state.objects.filter(o=>o.type==="text"&&o.visible&&o.kind==="value");
   if(!vals.length) return [];
-  const flushFn=($("flushRect")?$("flushRect").value:"").trim();
   const L=[`// ---- value text setters ----`,
     `// Each setter erases exactly the footprint of the previously rendered value,`,
     `// redraws only this widget, and returns immediately when the text is unchanged.`];
@@ -1374,18 +1388,56 @@ function valueSetters(dv, valueNames){
   });
   return L;
 }
+function progressSetters(dv, names, flushFn){
+  const bars=state.objects.filter(o=>o.type==="progress"&&o.visible);
+  if(!bars.length) return [];
+  const L=[`// ---- progress bar setters ----`,
+    `// Each setter clamps the integer value to the widget's min..max range,`,
+    `// redraws only that bar, and flushes the framebuffer in framebuffer builds.`];
+  bars.forEach(o=>{
+    const v=names.get(o.id); if(!v) return;
+    const n=(a,b)=>a<=b?[a,b]:[b,a];
+    const [x1,x2]=n(o.x1,o.x2),[y1,y2]=n(o.y1,o.y2);
+    const mn=typeof o.min==="number"?o.min:0;
+    const mx=typeof o.max==="number"?o.max:100;
+    const den=Math.max(1,mx-mn);
+    const DW=state.display.w||240, DH=state.display.h||240;
+    const ex=Math.max(0,Math.min(x1,DW-1)), ey=Math.max(0,Math.min(y1,DH-1));
+    const ex2=Math.max(ex,Math.min(x2,DW-1)), ey2=Math.max(ey,Math.min(y2,DH-1));
+    L.push(`void ui_set_${v}(TFT_t *${dv}, int value) {`);
+    L.push(`    if (value < ${mn}) value = ${mn};`);
+    L.push(`    if (value > ${mx}) value = ${mx};`);
+    const deltaExpr=mn<0?`((int32_t)value + ${-mn})`:`((int32_t)value - ${mn})`;
+    L.push(`    int32_t bar_w = (int32_t)(${x2} - ${x1} - 1) * ${deltaExpr} / ${den};`);
+    L.push(`    if (bar_w < 0) bar_w = 0;`);
+    L.push(`    if (bar_w > ${x2}-${x1}-1) bar_w = ${x2}-${x1}-1;`);
+    L.push(`    // dirty rect: x=${ex}..${ex2}, y=${ey}..${ey2} (${ex2-ex+1}x${ey2-ey+1} px)`);
+    L.push(`    lcdDrawFillRect(${dv}, ${x1}, ${y1}, ${x2}, ${y2}, ${cColor(o.bgColor)});`);
+    L.push(`    if (bar_w > 0) lcdDrawFillRect(${dv}, ${x1+1}, ${y1+1}, ${x1} + bar_w, ${y2-1}, ${cColor(o.fillColor)});`);
+    L.push(`    lcdDrawRect(${dv}, ${x1}, ${y1}, ${x2}, ${y2}, ${cColor(o.borderColor)});`);
+    if(flushFn) L.push(`    ${flushFn}(${dv}, ${ex}, ${ey}, ${ex2}, ${ey2}); // partial refresh of the dirty rect`);
+    L.push(`    if (lcdIsFrameBuffer(dev)) {`);
+    L.push(`        lcdDrawFinish(dev); // flush the framebuffer after a dynamic update`);
+    L.push(`    }`);
+    L.push(`}`);
+  });
+  return L;
+}
 function genDraw(){
   const fn=cIdent($("funcName").value,"draw_ui");
   const dv=cIdent($("devVar").value,"dev");
   const comments=$("optComments").checked, clear=$("optClear").checked;
+  const flushFn=($("flushRect")?$("flushRect").value:"").trim();
   const {w,h,ox,oy,bg}=state.display;
   const fontTexts=state.objects.filter(o=>o.type==="text"&&o.visible&&o.engine!=="bitmap");
   const bitmapTexts=state.objects.filter(o=>o.type==="text"&&o.visible&&o.engine==="bitmap");
   const bitmapFonts=[...new Set(bitmapTexts.map(o=>bitmapFont(o.bfont).id))].map(bitmapFont);
   const fonts=[...new Set(fontTexts.map(o=>cIdent((o.font||"fx16G").trim(),"fx16G")))];
   const valueTexts=state.objects.filter(o=>o.type==="text"&&o.visible&&o.kind==="value");
+  const progressBars=state.objects.filter(o=>o.type==="progress"&&o.visible);
   const valueNames=new Map(), usedNames=new Set();
   valueTexts.forEach(o=>valueNames.set(o.id, uniqueName(cIdent((o.varName||slugify(o.name||o.text||"value")).trim(),"value"), usedNames)));
+  progressBars.forEach(o=>valueNames.set(o.id, uniqueName(cIdent((o.varName||slugify(o.name||"progress")).trim(),"value"), usedNames)));
   const sig = fonts.length? [...new Set([dv,...fonts])] : [dv];
   let L=[];
   L.push(`// Generated by ST7789 UI Designer`);
@@ -1395,7 +1447,7 @@ function genDraw(){
   L.push(`void ${fn}(TFT_t *${dv}${fonts.map(f=>`, FontxFile *${f}`).join("")}) {`);
   if(clear) L.push(`\tlcdFillScreen(${dv}, ${cColor(bg)});`);
   if(clear&&state.objects.length) L.push("");
-  let curDir=null, pc=0;
+  let curDir=null;
   for(const o of state.objects){
     const c = t=>comments?`\t// ${o.name} (${t})\n`:"";
     if(!o.visible){ if(comments) L.push(`\t// [hidden] ${o.name} (${o.type}) — skipped`); continue; }
@@ -1441,24 +1493,14 @@ function genDraw(){
         if(o.fill) t+=`\tlcdUnsetFontFill(${dv});\n`;
         L.push(t.trimEnd()); break; }
       case "progress": {
-        pc++;
         const [x1,x2]=n(o.x1,o.x2),[y1,y2]=n(o.y1,o.y2);
+        const mn=typeof o.min==="number"?o.min:0, mx=typeof o.max==="number"?o.max:100;
+        const val=Math.max(mn,Math.min(mx,typeof o.value==="number"?o.value:mn));
+        const fw=Math.floor((x2-x1-1)*((val-mn)/Math.max(1,mx-mn)));
         let t=c("progress");
-        if(o.dynamic){
-          t+=`\tuint16_t bar${pc}_pct = ${o.value}; // ${o.min}..${o.max}\n`;
-          t+=`\tint32_t bar${pc}_w = (int32_t)(${x2} - ${x1} - 1) * ((int32_t)bar${pc}_pct - ${o.min}) / ${(o.max-o.min)||100};\n`;
-          t+=`\tif(bar${pc}_w < 0) bar${pc}_w = 0;\n`;
-          t+=`\tif(bar${pc}_w > ${x2}-${x1}-1) bar${pc}_w = ${x2}-${x1}-1;\n`;
-          t+=`\tlcdDrawFillRect(${dv}, ${x1}, ${y1}, ${x2}, ${y2}, ${cColor(o.bgColor)});\n`;
-          t+=`\tif(bar${pc}_w > 0)\n\t\tlcdDrawFillRect(${dv}, ${x1+1}, ${y1+1}, ${x1+1} + bar${pc}_w, ${y2-1}, ${cColor(o.fillColor)});\n`;
-          t+=`\tlcdDrawRect(${dv}, ${x1}, ${y1}, ${x2}, ${y2}, ${cColor(o.borderColor)});`;
-        } else {
-          const pct=Math.min(1,Math.max(0,(o.value-o.min)/Math.max(1,(o.max-o.min))));
-          const fw=Math.round((x2-x1-1)*pct);
-          t+=`\tlcdDrawFillRect(${dv}, ${x1}, ${y1}, ${x2}, ${y2}, ${cColor(o.bgColor)});\n`;
-          if(fw>0) t+=`\tlcdDrawFillRect(${dv}, ${x1+1}, ${y1+1}, ${x1+1+fw}, ${y2-1}, ${cColor(o.fillColor)});\n`;
-          t+=`\tlcdDrawRect(${dv}, ${x1}, ${y1}, ${x2}, ${y2}, ${cColor(o.borderColor)});`;
-        }
+        t+=`\tlcdDrawFillRect(${dv}, ${x1}, ${y1}, ${x2}, ${y2}, ${cColor(o.bgColor)});\n`;
+        if(fw>0) t+=`\tlcdDrawFillRect(${dv}, ${x1+1}, ${y1+1}, ${x1+fw}, ${y2-1}, ${cColor(o.fillColor)});\n`;
+        t+=`\tlcdDrawRect(${dv}, ${x1}, ${y1}, ${x2}, ${y2}, ${cColor(o.borderColor)});`;
         L.push(t); break; }
     }
   }
@@ -1468,7 +1510,11 @@ function genDraw(){
   L.push(`}`);
   if(valueTexts.length){
     L.push(``);
-    L.push(...valueSetters(dv, valueNames));
+    L.push(...valueSetters(dv, valueNames, flushFn));
+  }
+  if(progressBars.length){
+    L.push(``);
+    L.push(...progressSetters(dv, valueNames, flushFn));
   }
   return L.join("\n");
 }
@@ -1571,7 +1617,7 @@ function importJSON(text){
     if(d.display) Object.assign(state.display,{w:d.display.w|0||240,h:d.display.h|0||240,ox:d.display.ox|0,oy:d.display.oy|0,bg:d.display.bg||"#000000"});
     if(d.settings){ if(d.settings.func)$("funcName").value=d.settings.func; if(d.settings.dev)$("devVar").value=d.settings.dev; if(Array.isArray(d.settings.includes)) state.extraIncludes=d.settings.includes.map(String); if(d.settings.flush) $("flushRect").value=d.settings.flush; }
     state.objects=d.objects.filter(o=>o&&o.type&&o.id);
-    state.objects.forEach(normalizeText);
+    state.objects.forEach(o=>{normalizeText(o);normalizeProgress(o);});
     state.selectedId=null; syncDisplayInputs(); pushHistory(); updateAll();
     toast(`Imported ${state.objects.length} widgets`);
   }catch{ toast("❌ Invalid layout file"); }
@@ -1665,12 +1711,25 @@ function normalizeText(o){
     if(typeof o.eraseColor!=="string" || !o.eraseColor) o.eraseColor=state.display.bg||"#000000";
   }
 }
+function normalizeProgress(o){
+  if(o.type!=="progress") return;
+  if(typeof o.min!=="number" || !isFinite(o.min)) o.min=0;
+  if(typeof o.max!=="number" || !isFinite(o.max)) o.max=100;
+  o.min=Math.round(o.min); o.max=Math.round(o.max);
+  if(o.max<=o.min) o.max=o.min+1;
+  if(typeof o.value!=="number" || !isFinite(o.value)) o.value=o.min;
+  o.value=Math.max(o.min,Math.min(o.max,Math.round(o.value)));
+  if(typeof o.varName!=="string" || !o.varName.trim()) o.varName=slugify(o.name||"progress");
+  if(typeof o.bgColor!=="string" || !o.bgColor) o.bgColor="#000000";
+  if(typeof o.fillColor!=="string" || !o.fillColor) o.fillColor="#22C55E";
+  if(typeof o.borderColor!=="string" || !o.borderColor) o.borderColor="#64748B";
+}
 function loadDemo(kind){
   counters={};
   if(kind==="weather") demoWeather();
   else if(kind==="ttgo") demoTTGO();
   else demoDashboard();
-  state.objects.forEach(normalizeText);
+  state.objects.forEach(o=>{normalizeText(o);normalizeProgress(o);});
   state.selectedId=null; syncDisplayInputs(); pushHistory(); updateAll();
   toast("Demo loaded — drag widgets around!");
 }
