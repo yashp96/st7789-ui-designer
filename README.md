@@ -3,6 +3,9 @@
 A single-file, browser-based layout editor for ESP32 projects using
 [nopnop2002/esp-idf-st7789](https://github.com/nopnop2002/esp-idf-st7789).
 
+## Disclaimer
+This utility is purely made with help of AI.
+
 ## Open
 
 Double-click `index.html` (or serve the folder with any static server). There is
